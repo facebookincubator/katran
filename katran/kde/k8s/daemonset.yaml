@@ -38,7 +38,7 @@ spec:
             - |
               mkdir -p "$KATRAN_DE_PIN_PATH"
               exec katran_de_ctl run --quiet --host-mode --nat-mode \
-                --cgroup="$WORKLOAD_CGROUP" --iface="$NODE_IFACE" --zone=zone_1
+                --cgroup="$WORKLOAD_CGROUP" --iface="$NODE_IFACE" --zone=zone_4
           startupProbe:
             exec:
               command: ["katran_de_ctl", "status"]
