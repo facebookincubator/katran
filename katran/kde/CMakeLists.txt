@@ -99,7 +99,28 @@ target_link_libraries(katran_de_ctl PRIVATE
   katran_kde_ctl_lib
 )
 
-install(TARGETS katran_de_ctl
+add_library(katran_kde_cni_lib STATIC
+  cni/CniPlugin.cpp
+)
+target_include_directories(katran_kde_cni_lib PUBLIC
+  ${KATRAN_INCLUDE_DIR}
+)
+target_link_libraries(katran_kde_cni_lib PUBLIC
+  Folly::folly
+)
+
+add_executable(katran_de_cni
+  cni/katran_de_cni.cpp
+)
+target_include_directories(katran_de_cni PRIVATE
+  ${KATRAN_INCLUDE_DIR}
+)
+target_link_libraries(katran_de_cni PRIVATE
+  katran_kde_cni_lib
+  katran_kde_core
+)
+
+install(TARGETS katran_de_ctl katran_de_cni
   RUNTIME DESTINATION bin
 )
 
@@ -118,5 +139,12 @@ if(BUILD_TESTS)
       ctl/CliParserTest.cpp
     DEPENDS
       katran_kde_ctl_lib
+  )
+  katran_add_test(
+    TARGET kde_cni_test
+    SOURCES
+      cni/CniPluginTest.cpp
+    DEPENDS
+      katran_kde_cni_lib
   )
 endif()
