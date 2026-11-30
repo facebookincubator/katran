@@ -10,7 +10,7 @@ KDE needs IPv6 TCP services whose backends support KDE, and a Linux client host 
 
 ![Packet paths: 1, the client's SYN with a KDE option goes through the load balancer to a backend; 2, the backend's SYN-ACK returns its direct IPv6 address; 3, the client sends the ACK and data straight to the backend in IPv6/UDP (GUE), with the load balancer off the path.](packet-path.svg)
 
-[How it works](#how-it-works) · [Testing locally](#testing-locally) · [Deploying](#deploying) · [Things to know](#things-to-know) · [Develop](#develop)
+[How it works](#how-it-works) · [Testing locally](#testing-locally) · [Deploying](#deploying) · [Things to know](#things-to-know)
 
 ## How it works
 
@@ -62,20 +62,15 @@ KDE does not replace the load balancer or the Kubernetes CNI, and does not chang
 
 ### Build
 
-From the root of the exported Katran repository, with Katran's normal CMake dependencies plus `clang`, `bpftool`, and the development packages for `fmt`, `fbthrift`, `fb303`, and `opentelemetry-cpp`:
+Requires Linux and Python 3.10 or newer; CI builds on Ubuntu 24.04. From the root of the GitHub checkout, install system packages, then build KDE's dependencies and the client:
 
 ```sh
-cmake -S . -B build -DKATRAN_BUILD_KDE=ON -DKATRAN_BUILD_BPF=OFF
-cmake --build build --target katran_de_ctl
-```
-
-Add non-system dependency prefixes to `CMAKE_PREFIX_PATH` if CMake cannot find them. `KATRAN_BUILD_BPF=OFF` skips the unrelated Katran load balancer BPF build; KDE still builds its own BPF objects. The client binary is `build/katran/kde/katran_de_ctl`.
-
-To build with the dependency versions selected by Katran's CI, use `getdeps` from the exported checkout:
-
-```sh
+sudo python3 tool/fbcode_builder/getdeps.py --allow-system-packages install-system-deps --recursive katran
 python3 tool/fbcode_builder/getdeps.py --allow-system-packages build --src-dir=. katran
+python3 tool/fbcode_builder/getdeps.py --allow-system-packages fixup-dyn-deps --src-dir=. katran "$PWD/_build"
 ```
+
+The first build compiles the full dependency tree and takes a while. `fixup-dyn-deps` copies the client and the shared libraries it needs from the build tree into `_build`. The client binary is `_build/bin/katran_de_ctl`.
 
 To skip the build, use the published [container image](#container-image).
 
@@ -84,7 +79,7 @@ To skip the build, use the published [container image](#container-image).
 Use the interface where the client's TCP packets egress and the narrowest cgroup that covers the intended workloads. Attaching higher in the cgroup tree also affects descendants.
 
 ```sh
-KDE_CTL="$PWD/build/katran/kde/katran_de_ctl"
+KDE_CTL="$PWD/_build/bin/katran_de_ctl"
 CGROUP=/sys/fs/cgroup/my-workload  # replace with the workload's existing cgroup
 IFACE=eth0                       # replace with its egress interface
 PIN_DIR=/sys/fs/bpf/kde-client
@@ -209,15 +204,3 @@ sudo env KATRAN_DE_PIN_PATH="$PIN_DIR" "$KDE_CTL" clean \
 | Encapsulation rises but the connection stalls | Check route, UDP port, MTU, backend decapsulation, and the source IP and port seen on the SYN versus after decapsulation. |
 
 To check the attachments themselves, use `sudo bpftool cgroup show "$CGROUP"` for SockOps and `sudo bpftool net show dev "$IFACE"` for TCX. For legacy TC, use `sudo tc filter show dev "$IFACE" egress`.
-
-## Develop
-
-| Location | Responsibility |
-| --- | --- |
-| [`bpf/`](bpf/) | TCP option negotiation, per-flow state, and egress encapsulation. |
-| [`core/`](core/) | Load, attach, pin, and clean up BPF programs; collect stats. |
-| [`api/`](api/) | C++ client and backend lifecycle APIs. |
-| [`ctl/`](ctl/) | Client CLI, cross-process stats, and status. |
-| [`k8s/`](k8s/) | Kubernetes DaemonSet and sidecar manifests. |
-
-To run KDE's open-source unit tests, configure with `-DBUILD_TESTS=ON`, build, and run `ctest --test-dir build -R 'kde_(api|cli_parser)_test' --output-on-failure`.
