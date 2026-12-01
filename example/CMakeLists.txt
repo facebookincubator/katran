@@ -1,7 +1,5 @@
 project (katranserver-proj)
 
-# Defines thrift_generate() and the thrift:: targets of an installed fbthrift.
-find_package(FBThrift CONFIG REQUIRED)
 pkg_check_modules(RE2 REQUIRED IMPORTED_TARGET re2)
 
 add_library(katran-cpp2-obj OBJECT)

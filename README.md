@@ -58,9 +58,18 @@ tests use, are handled the same way.
 The BPF programs end up in `build/bpf/`. The tests that run them need root:
 `sudo ctest --test-dir build -L bpf`.
 
-The thrift and gRPC examples need an installed [`fbthrift`](https://github.com/facebook/fbthrift)
-or [`gRPC`](https://github.com/grpc/grpc). Turn them on with
-`-DKATRAN_BUILD_EXAMPLE_THRIFT=ON` or `-DKATRAN_BUILD_EXAMPLE_GRPC=ON`.
+These options build the rest, and need more installed:
+
+| Option | Builds | Needs |
+|---|---|---|
+| `-DKATRAN_BUILD_EXAMPLE_THRIFT=ON` | the [thrift example](example) | re2. [`fbthrift`](https://github.com/facebook/fbthrift), and what it needs, is fetched like folly when it is not installed. |
+| `-DKATRAN_BUILD_EXAMPLE_GRPC=ON` | the [gRPC example](example_grpc) | gRPC and Protobuf |
+| `-DKATRAN_BUILD_TOOLS=ON` | [`xdpdump`](tools/xdpdump) | bcc and LLVM |
+| `-DKATRAN_BUILD_TPR=ON` | the [TCP packet router](katran/tpr) | bpftool |
+
+On Ubuntu 24.04:
+
+    sudo apt-get install libre2-dev libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc libbpfcc-dev llvm-dev linux-tools-common linux-tools-$(uname -r)
 
 While we run Meta's CI on CentOS, we do our best to support OSS build on recent Ubuntu versions. If you have any issues with build or need older Ubuntu versions - open github issue or better send us PR :)
 

@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <ostream>
 #include "tools/xdpdump/XdpDumpStructs.h"
 

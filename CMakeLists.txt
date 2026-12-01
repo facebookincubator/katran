@@ -23,15 +23,14 @@ option(BUILD_TESTS "Build katran's tests" OFF)
 option(KATRAN_BUILD_BPF "Build katran's BPF programs, which needs clang" ON)
 option(KATRAN_BUILD_TPR "Build the TCP packet router, which needs bpftool" OFF)
 option(KATRAN_BUILD_KDE "Build Katran DirectEncap, which needs bpftool, fb303, fbthrift, and opentelemetry-cpp" OFF)
-option(KATRAN_BUILD_EXAMPLE_THRIFT
-  "Build the thrift example server, which needs an installed fbthrift" OFF)
+option(KATRAN_BUILD_EXAMPLE_THRIFT "Build the thrift example server" OFF)
 option(KATRAN_BUILD_EXAMPLE_GRPC
   "Build the gRPC example server, which needs an installed gRPC" OFF)
 option(KATRAN_BUILD_TOOLS "Build tools/" OFF)
 
-# folly, and for the tests googletest and CLI11, are fetched and built at the
-# revisions getdeps pins when they aren't installed. Everything else has to be
-# installed.
+# folly, for the tests googletest and CLI11, and for the thrift example fbthrift
+# are fetched and built at the revisions getdeps pins when they aren't
+# installed. Everything else has to be installed.
 include(FBFetchFromManifest)
 
 # A dependency built here is missing from an install of katran, so katran's
@@ -47,6 +46,10 @@ endmacro()
 find_package(folly CONFIG QUIET)
 if(NOT folly_FOUND)
   katran_build_local(folly)
+  # fbthrift's libraries need Boost, which folly fetches only on request.
+  if(KATRAN_BUILD_EXAMPLE_THRIFT)
+    set(FOLLY_FETCH_BOOST ON)
+  endif()
   fb_fetch_from_manifest(folly folly)
 endif()
 # folly finds or fetches glog. gflags it only fetches for its own tests, and
@@ -62,6 +65,23 @@ pkg_check_modules(BPF REQUIRED libbpf)
 pkg_check_modules(LIBELF REQUIRED libelf)
 pkg_check_modules(LIBMNL REQUIRED libmnl)
 pkg_check_modules(ZSTD REQUIRED libzstd)
+
+# fbthrift fetches fizz, wangle and mvfst when they're missing, and under
+# katran's BUILD_TESTS they would build their tests too. The example doesn't use
+# the deprecated thrift-py.
+function(katran_fetch_fbthrift)
+  set(BUILD_TESTS OFF)
+  set(THRIFT_PY_DEPRECATED OFF)
+  fb_fetch_from_manifest(fbthrift fbthrift)
+endfunction()
+
+if(KATRAN_BUILD_EXAMPLE_THRIFT)
+  find_package(FBThrift CONFIG QUIET)
+  if(NOT FBThrift_FOUND)
+    katran_build_local(fbthrift)
+    katran_fetch_fbthrift()
+  endif()
+endif()
 
 if(BUILD_TESTS OR KATRAN_BUILD_KDE)
   # fb_find_or_fetch() would look for a manifest named cli11.

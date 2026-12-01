@@ -62,3 +62,46 @@ jobs:
     - name: Show sccache stats
       if: always()
       run: sccache --show-stats
+
+  # What the options turn on. Fetching fbthrift, and what it needs, for the
+  # thrift example makes this much longer than the build above.
+  options:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      SCCACHE_GHA_ENABLED: "on"
+    steps:
+
+    - uses: actions/checkout@v6
+
+    - name: Set up sccache
+      uses: mozilla-actions/sccache-action@v0.0.10
+      with:
+        version: "v0.14.0"
+
+    - name: Install dependencies
+      run: >
+        sudo apt-get update &&
+        sudo apt-get install -y clang libbpf-dev libelf-dev libmnl-dev
+        zlib1g-dev libzstd-dev libgflags-dev libre2-dev libgrpc++-dev
+        libprotobuf-dev protobuf-compiler protobuf-compiler-grpc libbpfcc-dev
+        llvm-dev linux-tools-common linux-tools-$(uname -r)
+
+    - name: Configure
+      run: >
+        cmake -B build
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo
+        -DBUILD_TESTS=ON
+        -DKATRAN_BUILD_EXAMPLE_THRIFT=ON
+        -DKATRAN_BUILD_EXAMPLE_GRPC=ON
+        -DKATRAN_BUILD_TOOLS=ON
+        -DKATRAN_BUILD_TPR=ON
+        -DCMAKE_C_COMPILER_LAUNCHER=sccache
+        -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+
+    - name: Build
+      run: cmake --build build -j "$(nproc)"
+
+    - name: Show sccache stats
+      if: always()
+      run: sccache --show-stats

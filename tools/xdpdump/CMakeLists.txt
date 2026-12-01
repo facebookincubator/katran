@@ -2,9 +2,9 @@ cmake_minimum_required(VERSION 3.9)
 project(xdpdump)
 
 find_library(LIBBCC bcc)
-find_library(DL dl)
-find_library(LIBIBERTY libiberty.a iberty)
-find_library(EVENT_CORE libevent_core.a event_core)
+# Newer bcc headers include LLVM's, which distros keep off the default include
+# path.
+find_package(LLVM CONFIG QUIET)
 
 add_library(xdp_event_logger
   XdpEventLogger.h
@@ -25,6 +25,9 @@ add_library(lxdpdump
   XdpDump.cpp
   XdpDumpKern.h
 )
+if(LLVM_FOUND)
+  target_include_directories(lxdpdump PRIVATE ${LLVM_INCLUDE_DIRS})
+endif()
 
 target_link_libraries(lxdpdump
   xdp_event_logger
@@ -37,17 +40,9 @@ target_link_libraries(lxdpdump
 
 add_executable(xdpdump xdpdump_tool.cpp)
 target_link_libraries(xdpdump
-  "-Wl,--start-group"
-  "${LIBUNWIND}"
-  "Folly::folly"
-  "glog::glog"
-  "${GFLAGS}"
-  "${PTHREAD}"
-  "${LIBDC}"
-  "${DL}"
-  "${EVENT_CORE}"
-  "${LIBIBERTY}"
   iphelpers
   lxdpdump
-  "-Wl,--end-group"
+  Folly::folly
+  glog::glog
+  ${LIBGFLAGS_LIBRARY}
 )

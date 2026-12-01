@@ -112,9 +112,6 @@ get_dev_tools() {
         sudo apt-get install -y   \
             build-essential       \
             cmake                 \
-            libbison-dev          \
-            bison                 \
-            flex                  \
             bc                    \
             libbpfcc-dev
     fi
@@ -130,6 +127,7 @@ get_required_libs() {
             re2-devel \
             libatomic-static \
             libsodium-static \
+            libzstd-devel \
             fmt-devel
     else
         sudo apt-get install -y    \
@@ -140,6 +138,7 @@ get_required_libs() {
             liblzma-dev            \
             libre2-dev             \
             libsodium-dev          \
+            libzstd-dev            \
             libfmt-dev
     fi
 }
@@ -350,30 +349,6 @@ get_gtest() {
     touch "${DEPS_DIR}/googletest_installed"
 }
 
-get_mstch() {
-    if [ -f "${DEPS_DIR}/mstch_installed" ]; then
-        return
-    fi
-    MSTCH_DIR=${DEPS_DIR}/mstch
-    MSTCH_BUILD_DIR=${DEPS_DIR}/mstch/build
-    rm -rf "${MSTCH_DIR}"
-    pushd .
-    cd "${DEPS_DIR}"
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning mstch repo ${COLOR_OFF}"
-    git clone --depth 1 https://github.com/no1msd/mstch
-    mkdir -p "${MSTCH_BUILD_DIR}"
-    cd "${MSTCH_BUILD_DIR}" || exit
-    cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo         \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"            \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"         \
-      ..
-    make -j "$NCPUS"
-    make install
-    popd
-    echo -e "${COLOR_GREEN}mstch is installed ${COLOR_OFF}"
-    touch "${DEPS_DIR}/mstch_installed"
-}
-
 get_fizz() {
     if [ -f "${DEPS_DIR}/fizz_installed" ]; then
         return
@@ -452,10 +427,6 @@ get_fbthrift() {
     FBTHRIFT_DIR=$DEPS_DIR/fbthrift
     FBTHRIFT_BUILD_DIR=$DEPS_DIR/fbthrift/build/
     rm -rf "$FBTHRIFT_DIR"
-    # install fb thrift specific deps
-    sudo apt-get install -y \
-        libkrb5-dev \
-        flex
     pushd .
     cd "$DEPS_DIR"
     echo -e "${COLOR_GREEN}[ INFO ] Cloning fbthrift repo ${COLOR_OFF}"
@@ -473,31 +444,6 @@ get_fbthrift() {
     echo -e "${COLOR_GREEN}fbthrift is installed ${COLOR_OFF}"
     popd
     touch "$DEPS_DIR/fbthrift_installed"
-}
-
-get_rsocket() {
-    if [ -f "$DEPS_DIR/rsocket_installed" ]; then
-        return
-    fi
-    RSOCKET_DIR=$DEPS_DIR/rsocket-cpp
-    RSOCKET_BUILD_DIR=$DEPS_DIR/rsocket-cpp/build/
-    rm -rf "$RSOCKET_DIR"
-    pushd .
-    cd "$DEPS_DIR"
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning rsocket repo ${COLOR_OFF}"
-    git clone --depth 1 https://github.com/rsocket/rsocket-cpp || true
-    mkdir -p "$RSOCKET_BUILD_DIR"
-    cd "$RSOCKET_BUILD_DIR" || exit
-    cmake -DCXX_STD=gnu++17                         \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo             \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"            \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"         \
-      ..
-    make -j "$NCPUS"
-    make install
-    echo -e "${COLOR_GREEN}rsocket is installed ${COLOR_OFF}"
-    popd
-    touch "$DEPS_DIR/rsocket_installed"
 }
 
 get_grpc() {
@@ -671,11 +617,9 @@ get_clang
 get_gtest
 get_libbpf
 if [ "$BUILD_EXAMPLE_THRIFT" -eq 1 ]; then
-  get_mstch
   get_fizz
   get_wangle
   get_zstd
-  get_rsocket
   get_fbthrift
 fi
 if [ "$BUILD_EXAMPLE_GRPC" -eq 1 ]; then
