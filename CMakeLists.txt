@@ -27,6 +27,13 @@ option(KATRAN_BUILD_EXAMPLE_THRIFT "Build the thrift example server" OFF)
 option(KATRAN_BUILD_EXAMPLE_GRPC
   "Build the gRPC example server, which needs an installed gRPC" OFF)
 option(KATRAN_BUILD_TOOLS "Build tools/" OFF)
+option(KATRAN_BPF_ONLY "Build only the BPF programs, which needs only clang" OFF)
+
+if(KATRAN_BPF_ONLY)
+  include(KatranBpf)
+  add_subdirectory(katran/lib/bpf)
+  return()
+endif()
 
 # folly, for the tests googletest and CLI11, and for the thrift example fbthrift
 # are fetched and built at the revisions getdeps pins when they aren't

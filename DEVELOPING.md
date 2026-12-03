@@ -32,7 +32,9 @@ The build compiles the BPF programs with clang into `build/bpf/`. The main ones 
 healthchecks
 
 `katran/lib/bpf/CMakeLists.txt` lists them with their defines.
-`-DKATRAN_BUILD_BPF=OFF` skips them.
+`-DKATRAN_BUILD_BPF=OFF` skips them, `-DKATRAN_BPF_EXTRA_FLAGS="-DGUE_ENCAP"`
+adds clang flags to all of them, and `-DKATRAN_BPF_ONLY=ON` builds only them,
+which needs nothing but clang and CMake.
 
 ## Testing
 

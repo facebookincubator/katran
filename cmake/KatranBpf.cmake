@@ -62,13 +62,19 @@ list(APPEND katran_bpf_flags
   -Wno-compare-distinct-pointer-types
 )
 
+set(KATRAN_BPF_EXTRA_FLAGS "" CACHE STRING
+  "More clang flags for every BPF program, such as -DGUE_ENCAP")
+separate_arguments(katran_bpf_extra_flags UNIX_COMMAND "${KATRAN_BPF_EXTRA_FLAGS}")
+
 function(katran_bpf_object target)
   cmake_parse_arguments(PARSE_ARGV 1 ARG "" "SOURCE;OUTPUT" "DEFINES")
   set(output "${KATRAN_BPF_DIR}/${ARG_OUTPUT}")
   add_custom_command(
     OUTPUT "${output}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${KATRAN_BPF_DIR}"
+    # Last, so that -U and redefinitions override the program's own defines.
     COMMAND "${KATRAN_BPF_CLANG}" ${katran_bpf_flags} ${ARG_DEFINES}
+            ${katran_bpf_extra_flags}
             -MD -MF "${output}.d"
             -c "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_SOURCE}" -o "${output}"
     DEPENDS "${ARG_SOURCE}"
