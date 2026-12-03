@@ -1,5 +1,14 @@
 find_package(Protobuf REQUIRED)
-find_package(gRPC CONFIG REQUIRED)
+find_package(gRPC CONFIG QUIET)
+if(NOT gRPC_FOUND)
+  # Ubuntu 22.04's gRPC has pkg-config files but no CMake package.
+  pkg_check_modules(GRPCPP REQUIRED IMPORTED_TARGET GLOBAL grpc++)
+  find_program(GRPC_CPP_PLUGIN grpc_cpp_plugin REQUIRED)
+  add_library(gRPC::grpc++ ALIAS PkgConfig::GRPCPP)
+  add_executable(gRPC::grpc_cpp_plugin IMPORTED)
+  set_target_properties(gRPC::grpc_cpp_plugin PROPERTIES
+    IMPORTED_LOCATION "${GRPC_CPP_PLUGIN}")
+endif()
 
 set(proto_dir "${CMAKE_CURRENT_SOURCE_DIR}/protos")
 set(generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
