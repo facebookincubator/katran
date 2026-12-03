@@ -48,14 +48,14 @@ KatranSimulator::~KatranSimulator() {}
 std::unique_ptr<folly::IOBuf> KatranSimulator::runSimulation(
     std::unique_ptr<folly::IOBuf> pckt) {
   std::unique_ptr<folly::IOBuf> result;
-  simulatorEvb_.getEventBase()->runInEventBaseThreadAndWait(
+  simulatorEvb_.getEventBaseKeepAlive()->runInEventBaseThreadAndWait(
       [&]() { result = runSimulationInternal(std::move(pckt)); });
   return result;
 }
 
 std::unique_ptr<folly::IOBuf> KatranSimulator::runSimulationInternal(
     std::unique_ptr<folly::IOBuf> pckt) {
-  CHECK(simulatorEvb_.getEventBase()->isInEventBaseThread());
+  CHECK(simulatorEvb_.getEventBaseKeepAlive()->isInEventBaseThread());
   if (!pckt) {
     LOG(ERROR) << "packet is empty";
     return nullptr;
@@ -108,7 +108,7 @@ const std::string KatranSimulator::getRealForFlow(const KatranFlow& flow) {
 }
 
 void KatranSimulator::affinitizeSimulatorThread() {
-  simulatorEvb_.getEventBase()->runInEventBaseThreadAndWait([]() {
+  simulatorEvb_.getEventBaseKeepAlive()->runInEventBaseThreadAndWait([]() {
     cpu_set_t cpuSet;
     CPU_ZERO(&cpuSet);
     CPU_SET(0, &cpuSet);
