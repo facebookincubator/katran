@@ -1,4 +1,3 @@
-# The flags Makefile-bpf gave every program here.
 set(defines -DDEBUG -D__KERNEL__ -Wno-unused-value -Wno-pointer-sign)
 
 katran_bpf_object(bpf_balancer

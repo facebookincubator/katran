@@ -105,3 +105,33 @@ jobs:
     - name: Show sccache stats
       if: always()
       run: sccache --show-stats
+
+  build_katran_sh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SCCACHE_GHA_ENABLED: "on"
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
+    steps:
+
+    - uses: actions/checkout@v6
+
+    - name: Set up sccache
+      uses: mozilla-actions/sccache-action@v0.0.10
+      with:
+        version: "v0.14.0"
+
+    - name: Build and test with build_katran.sh
+      run: ./build_katran.sh
+
+    - name: Check the output paths
+      run: >
+        test -x _build/build/example_grpc/katran_server_grpc &&
+        test -x _build/build/katran/lib/testing/katran_tester &&
+        test -f _build/build/bpf/balancer.bpf.o &&
+        test -f _build/deps/bpfprog/bpf/xdp_root.o
+
+    - name: Show sccache stats
+      if: always()
+      run: sccache --show-stats

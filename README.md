@@ -75,8 +75,15 @@ While we run Meta's CI on CentOS, we do our best to support OSS build on recent 
 
 ### build_katran.sh (deprecated)
 
-`build_katran.sh` and `build_bpf_modules_opensource.sh` still work, but are
-deprecated in favor of the CMake build above and will be removed.
+`build_katran.sh` installs the packages above with apt or dnf, then runs the
+CMake build in `_build/build/`. Where the installed CMake is older than 3.24 or
+libbpf is older than 1.3, as on Ubuntu 22.04, it first downloads CMake or builds
+libbpf into `_build/deps/`. It takes the flags and environment
+variables it had when it built every dependency from source, but CMake now
+fetches folly and the rest, so `_build/deps/` no longer holds them.
+`build_bpf_modules_opensource.sh` builds only the BPF programs, into
+`_build/deps/bpfprog/bpf/`. Both are deprecated in favor of the CMake build
+above.
 
 ## Motivation behind layer 4 load balancing
 

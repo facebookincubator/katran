@@ -17,9 +17,7 @@
 
 set -xeo pipefail
 # this script must be run inside katran's project root
-# if you are adding new bpf prog:
-# 1) put it into bpf/ dir
-# 2) edit Makefile (add new prog into always += section)
+# if you are adding new bpf prog, list it in katran/lib/bpf/CMakeLists.txt
 
 # By default it is called from the build dir.
 # Optionally BUILD_DIR and SRC_DIR args can be supplied
@@ -34,7 +32,7 @@ Usage ${0##*/} [-h|?] [-s SRC_DIR] [-b BUILD_DIR] [-d DEFINES]
 EOF
 }
 
-while getopts ":hb:s:d:m" arg; do
+while getopts ":hb:s:d:" arg; do
   case $arg in
     b)
       BUILD_DIR="${OPTARG}"
@@ -48,6 +46,8 @@ while getopts ":hb:s:d:m" arg; do
     h) # Display help.
       usage
       exit 0
+      ;;
+    *) # Unknown flags, such as the old -m, are ignored.
       ;;
   esac
 done
@@ -65,21 +65,10 @@ if [ -z "${SRC_DIR-}" ] ; then
   SRC_DIR="$(pwd)"
 fi
 
-# Use the clang version based on the one fetched in 'build_katran.sh'
-CLANG_PATH="${BUILD_DIR}/deps/clang/clang+llvm-12.0.0-x86_64-linux-gnu-ubuntu-20.04"
-if [ -f /etc/redhat-release ]; then
-  CLANG_PATH=/usr
-fi
-
-rm -rf "${BUILD_DIR}/deps/bpfprog"
-mkdir -p "${BUILD_DIR}/deps/bpfprog/include"
-mkdir -p "${BUILD_DIR}/deps/bpfprog/katran/lib/bpf"
-cp "${SRC_DIR}/katran/lib/Makefile-bpf" "${BUILD_DIR}/deps/bpfprog/Makefile"
-cp -r "${SRC_DIR}/katran/lib/bpf" "${BUILD_DIR}/deps/bpfprog/katran/lib/"
-cp -r "${SRC_DIR}/katran/lib/linux_includes" "${BUILD_DIR}/deps/bpfprog/katran/lib/linux_includes"
-cp -r "${SRC_DIR}/katran/decap/bpf" "${BUILD_DIR}/deps/bpfprog/"
-cp "${SRC_DIR}"/katran/lib/linux_includes/* "${BUILD_DIR}/deps/bpfprog/include/"
-cd "${BUILD_DIR}/deps/bpfprog" && LD_LIBRARY_PATH="${CLANG_PATH}/lib" make \
-  EXTRA_CFLAGS="${DEFINES}" \
-  LLC="${CLANG_PATH}/bin/llc" CLANG="${CLANG_PATH}/bin/clang"
+# CMake writes the programs to bpf/ under its build dir.
+BPF_BUILD_DIR="${BUILD_DIR}/deps/bpfprog"
+rm -rf "${BPF_BUILD_DIR}"
+cmake -S "${SRC_DIR}" -B "${BPF_BUILD_DIR}" -DKATRAN_BPF_ONLY=ON \
+  -DKATRAN_BPF_EXTRA_FLAGS="${DEFINES}"
+cmake --build "${BPF_BUILD_DIR}" -j "$(nproc)"
 echo "BPF BUILD COMPLETED"

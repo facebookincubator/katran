@@ -15,6 +15,10 @@
  # with this program; if not, write to the Free Software Foundation, Inc.,
  # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
+# Installs katran's dependencies and runs the CMake build from README.md, with
+# the options and output paths this script had when it built every dependency
+# from source.
+
 set -xeo pipefail
 NCPUS=$(nproc)
 # default to 4 threads for a reasonable build speed (e.g in travis)
@@ -35,7 +39,7 @@ cat 1>&2 <<EOF
 
 Usage ${0##*/} [-h|?] [-p PATH] [-i INSTALL_DIR]
   -p BUILD_DIR                       (optional): Path to the base dir for katran
-  -i INSTALL_DIR                     (optional): Install prefix path
+  -i INSTALL_DIR                     (optional): Prefix of installed dependencies
   -v                                 (optional): make it verbose (even more)
   -h|?                                           Show this help message
 EOF
@@ -59,575 +63,191 @@ while getopts ":hp:i:v" arg; do
   esac
 done
 
-# Validate required parameters
 if [ -z "${BUILD_DIR-}" ] ; then
   echo -e "${COLOR_RED}[ INFO ] Build dir is not set. So going to build into _build ${COLOR_OFF}"
   BUILD_DIR=${ROOT_DIR}/_build
-  mkdir -p "$BUILD_DIR"
 fi
-
-cd "$BUILD_DIR" || exit
-DEPS_DIR=$BUILD_DIR/deps
-mkdir -p "$DEPS_DIR" || exit
-
-if [ -z "${INSTALL_DIR-}" ] ; then
-  echo -e "${COLOR_RED}[ INFO ] Install dir is not set. So going to install into ${DEPS_DIR} ${COLOR_OFF}"
-  INSTALL_DIR=${DEPS_DIR}
-  mkdir -p "$INSTALL_DIR"
-fi
-
 if [ -n "$FORCE_INSTALL" ]; then
-    rm -rf ./deps
-    rm -rf "$BUILD_DIR"
+  rm -rf "$BUILD_DIR"
+fi
+DEPS_DIR=$BUILD_DIR/deps
+KATRAN_BUILD_DIR=$BUILD_DIR/build
+mkdir -p "$DEPS_DIR"
+
+CMAKE_FLAGS=(
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo
+  -DBUILD_TESTS=ON
+  # build_bpf_modules_opensource.sh builds the BPF programs, below.
+  -DKATRAN_BUILD_BPF=OFF
+)
+if [ -n "${INSTALL_DIR-}" ]; then
+  CMAKE_FLAGS+=(-DCMAKE_PREFIX_PATH="$INSTALL_DIR")
+else
+  INSTALL_DIR=$DEPS_DIR
+fi
+if [ "$VERBOSE" = 1 ]; then
+  CMAKE_FLAGS+=(-DCMAKE_VERBOSE_MAKEFILE=ON)
 fi
 
-if [ -n "$BUILD_EXAMPLE_THRIFT" ]; then
-    BUILD_EXAMPLE_THRIFT=1
-    export CMAKE_BUILD_EXAMPLE_THRIFT="$BUILD_EXAMPLE_THRIFT"
+on_off() {
+  if [ -n "$1" ]; then echo ON; else echo OFF; fi
+}
+BUILD_EXAMPLE_THRIFT=$(on_off "$BUILD_EXAMPLE_THRIFT$CMAKE_BUILD_EXAMPLE_THRIFT")
+BUILD_TOOLS=$(on_off "$BUILD_TOOLS$CMAKE_BUILD_TOOLS")
+BUILD_KATRAN_TPR=$(on_off "$BUILD_KATRAN_TPR$CMAKE_BUILD_KATRAN_TPR")
+# The gRPC example is built unless BUILD_EXAMPLE_GRPC is set to something other
+# than 1.
+if [ -z "$BUILD_EXAMPLE_GRPC" ] || [ "$BUILD_EXAMPLE_GRPC" = 1 ] ||
+   [ -n "$CMAKE_BUILD_EXAMPLE_GRPC" ]; then
+  BUILD_EXAMPLE_GRPC=ON
+else
+  BUILD_EXAMPLE_GRPC=OFF
+fi
+CMAKE_FLAGS+=(
+  -DKATRAN_BUILD_EXAMPLE_THRIFT="$BUILD_EXAMPLE_THRIFT"
+  -DKATRAN_BUILD_EXAMPLE_GRPC="$BUILD_EXAMPLE_GRPC"
+  -DKATRAN_BUILD_TOOLS="$BUILD_TOOLS"
+  -DKATRAN_BUILD_TPR="$BUILD_KATRAN_TPR"
+)
+
+SUDO=sudo
+if [ "$(id -u)" -eq 0 ]; then
+  SUDO=
 fi
 
-if [ -z "$BUILD_EXAMPLE_GRPC" ]; then
-    BUILD_EXAMPLE_GRPC=1
-    export CMAKE_BUILD_EXAMPLE_GRPC="$BUILD_EXAMPLE_GRPC"
-fi
-
-if [ -n "$BUILD_TOOLS" ]; then
-    BUILD_TOOLS=1
-    export CMAKE_BUILD_TOOLS="$BUILD_TOOLS"
-fi
-
-if [ -n "$BUILD_KATRAN_TPR" ]; then
-    BUILD_KATRAN_TPR=1
-    export CMAKE_BUILD_KATRAN_TPR="$BUILD_KATRAN_TPR"
-fi
-
-get_dev_tools() {
-    if [ -f /etc/redhat-release ]; then
-        sudo yum install -y epel-release
-        sudo yum-config-manager --enable PowerTools
-        sudo yum groupinstall -y "Development Tools"
-        sudo yum install -y cmake
-    else
-        sudo apt-get update
-        sudo apt-get install -y   \
-            build-essential       \
-            cmake                 \
-            bc                    \
-            libbpfcc-dev
+get_packages_apt() {
+    local pkgs=(build-essential ca-certificates clang cmake curl git
+      pkg-config libbpf-dev libelf-dev libmnl-dev zlib1g-dev libzstd-dev
+      libgflags-dev)
+    if [ "$BUILD_EXAMPLE_THRIFT" = ON ]; then
+        pkgs+=(libre2-dev)
     fi
+    if [ "$BUILD_EXAMPLE_GRPC" = ON ]; then
+        pkgs+=(libgrpc++-dev libprotobuf-dev protobuf-compiler
+          protobuf-compiler-grpc)
+    fi
+    if [ "$BUILD_TOOLS" = ON ]; then
+        pkgs+=(libbpfcc-dev llvm-dev)
+    fi
+    $SUDO apt-get update
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}"
 }
 
-get_required_libs() {
-    if [ -f /etc/redhat-release ]; then
-        sudo yum install -y \
-            git \
-            elfutils-libelf-devel \
-            libmnl-devel \
-            xz-devel \
-            re2-devel \
-            libatomic-static \
-            libsodium-static \
-            libzstd-devel \
-            fmt-devel
-    else
-        sudo apt-get install -y    \
-            libgoogle-glog-dev     \
-            libgflags-dev          \
-            libelf-dev             \
-            libmnl-dev             \
-            liblzma-dev            \
-            libre2-dev             \
-            libsodium-dev          \
-            libzstd-dev            \
-            libfmt-dev
+get_packages_dnf() {
+    local pkgs=(gcc-c++ make cmake git pkgconf clang libbpf-devel
+      elfutils-libelf-devel libmnl-devel zlib-devel libzstd-devel gflags-devel)
+    if [ "$BUILD_EXAMPLE_THRIFT" = ON ]; then
+        pkgs+=(re2-devel)
     fi
+    if [ "$BUILD_EXAMPLE_GRPC" = ON ]; then
+        pkgs+=(grpc-devel grpc-plugins protobuf-devel protobuf-compiler)
+    fi
+    if [ "$BUILD_TOOLS" = ON ]; then
+        pkgs+=(bcc-devel llvm-devel)
+    fi
+    if [ "$BUILD_KATRAN_TPR" = ON ]; then
+        pkgs+=(bpftool)
+    fi
+    # CentOS Stream and RHEL keep some of these in EPEL and CRB.
+    if [ ! -f /etc/fedora-release ]; then
+        $SUDO dnf install -y epel-release dnf-plugins-core
+        $SUDO dnf config-manager --set-enabled crb
+    fi
+    $SUDO dnf install -y "${pkgs[@]}"
 }
 
-
-get_libevent() {
-    if [ ! -f /etc/redhat-release ]; then
-        # not needed on ubuntu as it is available as a package
+# folly fetches its own dependencies with OVERRIDE_FIND_PACKAGE, which needs
+# CMake 3.24, newer than Ubuntu 22.04's.
+get_cmake() {
+    local installed version=3.31.12 sha256 name
+    installed=$(cmake --version | sed -n 's/^cmake version //p')
+    if [ "$(printf '%s\n' 3.24 "$installed" | sort -V | head -1)" = 3.24 ]; then
         return
     fi
-
-    if [ -f "${DEPS_DIR}/libevent_installed" ]; then
-        return
+    case "$(uname -m)" in
+      x86_64) sha256=0dc2e9a6860f06bf10bd8fadc03e35d9eeb4df46e33763a7e480e987758f385c ;;
+      aarch64) sha256=83f8fd91d2038a56556e1400390fcfe42f79602940c494f6c6f1cdae7f9e7f40 ;;
+    esac
+    name=cmake-${version}-linux-$(uname -m)
+    if [ ! -x "${DEPS_DIR}/${name}/bin/cmake" ]; then
+        echo -e "${COLOR_GREEN}[ INFO ] Downloading CMake ${version} ${COLOR_OFF}"
+        curl -fsSL -o "${DEPS_DIR}/${name}.tar.gz" \
+          "https://github.com/Kitware/CMake/releases/download/v${version}/${name}.tar.gz"
+        echo "${sha256}  ${DEPS_DIR}/${name}.tar.gz" | sha256sum -c
+        tar -xzf "${DEPS_DIR}/${name}.tar.gz" -C "${DEPS_DIR}"
+        rm "${DEPS_DIR}/${name}.tar.gz"
     fi
-
-    EVENT_DIR=$DEPS_DIR/event
-    EVENT_BUILD_DIR=$DEPS_DIR/event/_build
-    rm -rf "$EVENT_DIR"
-    pushd .
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning libevent repo ${COLOR_OFF}"
-    git clone https://github.com/libevent/libevent --depth 1 --branch release-2.1.11-stable "$EVENT_DIR"
-    echo -e "${COLOR_GREEN}[ INFO ] Building libevent ${COLOR_OFF}"
-    mkdir -p "$EVENT_BUILD_DIR"
-    cd "$EVENT_BUILD_DIR" || exit
-
-    cmake -DEVENT__DISABLE_SAMPLES=on -DEVENT__DISABLE_TESTS=on -DCXX_STD=gnu++17       \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo             \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"            \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"         \
-      ..
-
-    make -j "$NCPUS"
-    make install
-    echo -e "${COLOR_GREEN}Libevent is installed ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/libevent_installed"
+    export PATH="${DEPS_DIR}/${name}/bin:$PATH"
 }
 
-get_gflags() {
-    if [ ! -f /etc/redhat-release ]; then
-        # not needed on ubuntu as it is available as a package
-        return
-    fi
-
-    if [ -f "${DEPS_DIR}/gflags_installed" ]; then
-        return
-    fi
-    GFLAGS_DIR=$DEPS_DIR/gflags
-    GFLAGS_BUILD_DIR=$DEPS_DIR/gflags/_build
-    rm -rf "$GFLAGS_DIR"
-    pushd .
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning gflags repo ${COLOR_OFF}"
-    git clone https://github.com/gflags/gflags --depth 1 --branch v2.2.2 "$GFLAGS_DIR"
-    echo -e "${COLOR_GREEN}[ INFO ] Building gflags ${COLOR_OFF}"
-    mkdir -p "$GFLAGS_BUILD_DIR"
-    cd "$GFLAGS_BUILD_DIR" || exit
-
-    cmake  -DCXX_STD=gnu++17                        \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo             \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"            \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"         \
-      ..
-
-    make -j "$NCPUS"
-    make install
-    echo -e "${COLOR_GREEN}Gflags is installed ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/gflags_installed"
-}
-
-get_fast_float() {
-    if [ -f "${DEPS_DIR}/fast_float_installed" ]; then
-        export FASTFLOAT_INCLUDE_DIR="$DEPS_DIR/fast_float/include"
-        return
-    fi
-    
-    FAST_FLOAT_DIR=$DEPS_DIR/fast_float
-    rm -rf "$FAST_FLOAT_DIR"
-    pushd .
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning fast_float repo ${COLOR_OFF}"
-    git clone https://github.com/fastfloat/fast_float --depth 1 "$FAST_FLOAT_DIR"
-
-    echo -e "${COLOR_GREEN}Fast_float is set up. Include directory: ${FASTFLOAT_INCLUDE_DIR} ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/fast_float_installed"
-    
-    # Set the include directory
-    export FASTFLOAT_INCLUDE_DIR="$FAST_FLOAT_DIR/include"
-}
-
-get_folly() {
-    if [ -f "${DEPS_DIR}/folly_installed" ]; then
-        return
-    fi
-    FOLLY_DIR=$DEPS_DIR/folly
-    FOLLY_BUILD_DIR=$DEPS_DIR/folly/build
-
-    rm -rf "$FOLLY_DIR"
-    if [ -f /etc/redhat-release ]; then
-        sudo yum install -y \
-            boost-devel \
-            boost-static \
-            lz4-devel \
-            xz-devel \
-            snappy-devel \
-            zlib-devel \
-            zlib-static \
-            glog-devel \
-            python3-scons \
-            double-conversion-devel \
-            openssl-devel \
-            libdwarf-devel \
-            elfutils-devel elfutils-devel-static \
-            libunwind-devel \
-            bzip2-devel \
-            binutils-devel
-    else
-        sudo apt-get install -y       \
-            g++                       \
-            automake                  \
-            autoconf                  \
-            autoconf-archive          \
-            libtool                   \
-            libboost-all-dev          \
-            libevent-dev              \
-            libdouble-conversion-dev  \
-            libgoogle-glog-dev        \
-            libgflags-dev             \
-            liblz4-dev                \
-            liblzma-dev               \
-            libsnappy-dev             \
-            make                      \
-            zlib1g-dev                \
-            binutils-dev              \
-            libjemalloc-dev           \
-            libssl-dev                \
-            pkg-config                \
-            libiberty-dev             \
-            libunwind8-dev            \
-            libdwarf-dev
-    fi
-
-    pushd .
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning folly repo ${COLOR_OFF}"
-    git clone https://github.com/facebook/folly --depth 1 "$FOLLY_DIR"
-    echo -e "${COLOR_GREEN}[ INFO ] Building Folly ${COLOR_OFF}"
-    mkdir -p "$FOLLY_BUILD_DIR"
-    cd "$FOLLY_BUILD_DIR" || exit
-
-    cmake  -DCXX_STD=gnu++17                        \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo             \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"            \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"         \
-      -DFASTFLOAT_INCLUDE_DIR="$FASTFLOAT_INCLUDE_DIR" \
-      ..
-    make -j "$NCPUS"
-    make install
-    echo -e "${COLOR_GREEN}Folly is installed ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/folly_installed"
-}
-
-get_clang() {
-    if [ -f "${DEPS_DIR}/clang_installed" ]; then
-        return
-    fi
-
-    if [ -f /etc/redhat-release ]; then
-        sudo yum install -y clang llvm
-    else
-        CLANG_DIR=$DEPS_DIR/clang
-        rm -rf "$CLANG_DIR"
-        pushd .
-        mkdir -p "$CLANG_DIR"
-        cd "$CLANG_DIR"
-        echo -e "${COLOR_GREEN}[ INFO ] Downloading Clang ${COLOR_OFF}"
-        # download platform appropriate version (9.0+) of clang from https://github.com/llvm/llvm-project/releases/
-        wget https://github.com/llvm/llvm-project/releases/download/llvmorg-12.0.0/clang+llvm-12.0.0-x86_64-linux-gnu-ubuntu-20.04.tar.xz
-        tar xvf ./clang+llvm-12.0.0-x86_64-linux-gnu-ubuntu-20.04.tar.xz
-        echo -e "${COLOR_GREEN}Clang is installed ${COLOR_OFF}"
-        popd
-    fi
-    touch "${DEPS_DIR}/clang_installed"
-}
-
-get_gtest() {
-    if [ -f "${DEPS_DIR}/googletest_installed" ]; then
-        return
-    fi
-    GTEST_DIR=${DEPS_DIR}/googletest
-    GTEST_BUILD_DIR=${DEPS_DIR}/googletest/build
-
-    rm -rf "$GTEST_DIR"
-    pushd .
-    mkdir -p "$GTEST_DIR"
-    cd "$GTEST_DIR"
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning googletest repo ${COLOR_OFF}"
-    git clone --depth 1 https://github.com/google/googletest
-    mkdir -p "$GTEST_BUILD_DIR"
-    cd "$GTEST_BUILD_DIR"
-    cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo         \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"            \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"         \
-      ../googletest
-    make install
-    echo -e "${COLOR_GREEN}googletest is installed ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/googletest_installed"
-}
-
-get_fizz() {
-    if [ -f "${DEPS_DIR}/fizz_installed" ]; then
-        return
-    fi
-    FIZZ_DIR=$DEPS_DIR/fizz
-    FIZZ_BUILD_DIR=$DEPS_DIR/fizz/build/
-    rm -rf "${FIZZ_DIR}"
-    pushd .
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning fizz repo ${COLOR_OFF}"
-    git clone https://github.com/facebookincubator/fizz "$FIZZ_DIR"
-    echo -e "${COLOR_GREEN}[ INFO ] install dependencies ${COLOR_OFF}"
-
-    echo -e "${COLOR_GREEN}Building Fizz ${COLOR_OFF}"
-    mkdir -p "$FIZZ_BUILD_DIR"
-    cd "$FIZZ_BUILD_DIR" || exit
-    cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo       \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"     \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"  \
-      -DBUILD_TESTS=OFF                      \
-      "$FIZZ_DIR/fizz"
-    make -j "$NCPUS"
-    make install
-    echo -e "${COLOR_GREEN}Fizz is installed ${COLOR_OFF}"
-    popd
-    echo -e "${COLOR_GREEN}Fizz is installed ${COLOR_OFF}"
-    touch "${DEPS_DIR}/fizz_installed"
-}
-
-get_wangle() {
-    if [ -f "${DEPS_DIR}/wangle_installed" ]; then
-        return
-    fi
-    WANGLE_DIR=$DEPS_DIR/wangle
-    WANGLE_BUILD_DIR=$DEPS_DIR/wangle/build/
-    rm -rf "$WANGLE_DIR"
-    pushd .
-    cd "${DEPS_DIR}"
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning wangle repo ${COLOR_OFF}"
-    git clone --depth 1 https://github.com/facebook/wangle "$WANGLE_DIR"
-    mkdir -p "$WANGLE_BUILD_DIR"
-    cd "$WANGLE_BUILD_DIR" || exit
-    echo -e "${COLOR_GREEN}Building Wangle ${COLOR_OFF}"
-    cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo         \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"            \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"         \
-      ../wangle
-    make -j "$NCPUS"
-    make install
-    echo -e "${COLOR_GREEN}wangle is installed ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/wangle_installed"
-}
-
-get_zstd() {
-    if [ -f "${DEPS_DIR}/zstd_installed" ]; then
-        return
-    fi
-    ZSTD_DIR=$DEPS_DIR/zstd
-    rm -rf "$ZSTD_DIR"
-    pushd .
-    cd "$DEPS_DIR"
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning zstd repo ${COLOR_OFF}"
-    git clone --depth 1 https://github.com/facebook/zstd --branch v1.3.7
-    cd "$ZSTD_DIR"
-    make -j "$NCPUS"
-    sudo make install
-    echo -e "${COLOR_GREEN}zstd is installed ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/zstd_installed"
-}
-
-get_fbthrift() {
-    if [ -f "$DEPS_DIR/fbthrift_installed" ]; then
-        return
-    fi
-    FBTHRIFT_DIR=$DEPS_DIR/fbthrift
-    FBTHRIFT_BUILD_DIR=$DEPS_DIR/fbthrift/build/
-    rm -rf "$FBTHRIFT_DIR"
-    pushd .
-    cd "$DEPS_DIR"
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning fbthrift repo ${COLOR_OFF}"
-    git clone --depth 1 https://github.com/facebook/fbthrift || true
-    mkdir -p "$FBTHRIFT_BUILD_DIR"
-    cd "$FBTHRIFT_BUILD_DIR"
-    cmake -DCXX_STD=gnu++17                         \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo             \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"            \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"         \
-      ..
-
-    make -j "$NCPUS"
-    make install
-    echo -e "${COLOR_GREEN}fbthrift is installed ${COLOR_OFF}"
-    popd
-    touch "$DEPS_DIR/fbthrift_installed"
-}
-
-get_grpc() {
-    if [ -f "${DEPS_DIR}/grpc_installed" ]; then
-        return
-    fi
-    GO_INSTALLED=$(which go || true)
-    if [ -z "$GO_INSTALLED" ]; then
-        if [ -f /etc/centos-release ]; then
-            sudo yum install -y golang
-        else
-            sudo apt-get install -y golang
-        fi
-    fi
-    GRPC_DIR=$DEPS_DIR/grpc
-    GRPC_BUILD_DIR=$DEPS_DIR/grpc/_build/
-    rm -rf "$GRPC_DIR"
-    pushd .
-    cd "$DEPS_DIR"
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning grpc repo ${COLOR_OFF}"
-    # pin specific release of grpc to avoid build failures
-    # with new changes in grpc/absl
-    git clone  --depth 1 https://github.com/grpc/grpc --branch v1.49.1
-    # this is to deal with a nested dir
-    cd grpc
-    git submodule update --init
-    mkdir -p "$GRPC_BUILD_DIR"
-    cd "$GRPC_BUILD_DIR" || exit
-    cmake -DCXX_STD=gnu++17                         \
-      -DCMAKE_CXX_FLAGS=-Wno-unused-result          \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo             \
-      -DCMAKE_PREFIX_PATH="$INSTALL_DIR"            \
-      -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR"         \
-      -DgRPC_BUILD_GRPC_CSHARP_PLUGIN=OFF           \
-      -DgRPC_BUILD_GRPC_NODE_PLUGIN=OFF             \
-      -DgRPC_BUILD_GRPC_OBJECTIVE_C_PLUGIN=OFF      \
-      -DgRPC_BUILD_GRPC_PHP_PLUGIN=OFF              \
-      -DgRPC_BUILD_GRPC_RUBY_PLUGIN=OFF             \
-      ..
-
-    make -j "$NCPUS"
-    make install
-    cd "$GRPC_DIR"/third_party/protobuf
-    make && make install
-    echo -e "${COLOR_GREEN}grpc is installed ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/grpc_installed"
-}
-
+# Ubuntu 22.04's libbpf is 0.5, and katran is tested with 1.3, Ubuntu 24.04's,
+# and newer. This builds the version getdeps pins, the way getdeps does.
 get_libbpf() {
-    if [ -f "${DEPS_DIR}/libbpf_installed" ]; then
+    local version=1.6.2 dir prefix
+    if pkg-config --atleast-version=1.3 libbpf; then
         return
     fi
-    LIBBPF_DIR="${DEPS_DIR}/libbpf"
-    rm -rf "${LIBBPF_DIR}"
-    pushd .
-    cd "${DEPS_DIR}"
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning libbpf repo ${COLOR_OFF}"
-    git clone --depth 1 https://github.com/libbpf/libbpf || true
-    cd "${LIBBPF_DIR}"/src
-    make
-    #on centos the cp -fpR used was throwing an error, so just use a regular cp -R
-    if [ -f /etc/redhat-release ]; then
-        sed -i 's/cp -fpR/cp -R/g' Makefile
+    dir=${DEPS_DIR}/libbpf-${version}
+    prefix=${dir}/install
+    if [ ! -f "${prefix}/lib/pkgconfig/libbpf.pc" ]; then
+        echo -e "${COLOR_GREEN}[ INFO ] Building libbpf ${version} ${COLOR_OFF}"
+        rm -rf "${dir}"
+        curl -fsSL -o "${dir}.tar.gz" \
+          "https://github.com/libbpf/libbpf/archive/refs/tags/v${version}.tar.gz"
+        echo "16f31349c70764cba8e0fad3725cc9f52f6cf952554326aa0229daaa21ef4fbd  ${dir}.tar.gz" |
+          sha256sum -c
+        tar -xzf "${dir}.tar.gz" -C "${DEPS_DIR}"
+        rm "${dir}.tar.gz"
+        make -C "${dir}/src" -j "$NCPUS" install install_uapi_headers \
+          BUILD_STATIC_ONLY=y PREFIX="${prefix}" LIBDIR="${prefix}/lib"
     fi
-    DESTDIR="$INSTALL_DIR" make install
-    cd "$LIBBPF_DIR"
-    cp -r include/uapi "$INSTALL_DIR"/usr/include/bpf/
-    cd "$INSTALL_DIR"/usr/include/bpf
-    # override to use local bpf.h instead of system wide
-    sed -i 's/#include <linux\/bpf.h>/#include <bpf\/uapi\/linux\/bpf.h>/g' ./bpf.h
-    sed -i 's/#include <linux\/bpf.h>/#include <bpf\/uapi\/linux\/bpf.h>/g' ./libbpf.h
-    sed -i 's/#include <linux\/bpf.h>/#include <bpf\/uapi\/linux\/bpf.h>/g' ./libbpf_legacy.h
-    # Move to CMAKE_PREFIX_PATH so that cmake can easily discover them
-    cd "$INSTALL_DIR"
-    mv "$INSTALL_DIR"/usr/include/bpf "$INSTALL_DIR"/include/
-    cp -r "$INSTALL_DIR"/usr/lib64/* "$INSTALL_DIR"/lib/
-    echo -e "${COLOR_GREEN}libbpf is installed ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/libbpf_installed"
+    export PKG_CONFIG_PATH="${prefix}/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
 }
 
+# Ubuntu's bpftool only runs on the kernel it was packaged for.
 get_bpftool() {
-    if [ -f "${DEPS_DIR}/bpftool_installed" ]; then
-        return
+    if [ ! -x "${INSTALL_DIR}/bin/bpftool" ]; then
+        BPFTOOL_DIR="${DEPS_DIR}/bpftool"
+        rm -rf "${BPFTOOL_DIR}"
+        echo -e "${COLOR_GREEN}[ INFO ] Cloning bpftool repo ${COLOR_OFF}"
+        git clone --depth 1 --recurse-submodules --shallow-submodules \
+          https://github.com/libbpf/bpftool.git "${BPFTOOL_DIR}"
+        make -C "${BPFTOOL_DIR}/src" -j "$NCPUS"
+        mkdir -p "${INSTALL_DIR}/bin"
+        cp "${BPFTOOL_DIR}/src/bpftool" "${INSTALL_DIR}/bin/bpftool"
     fi
-    BPFTOOL_DIR="${DEPS_DIR}/bpftool"
-    rm -rf "${BPFTOOL_DIR}"
-    pushd .
-    cd "${DEPS_DIR}"
-    echo -e "${COLOR_GREEN}[ INFO ] Cloning bpftool repo ${COLOR_OFF}"
-    git clone --recurse-submodules https://github.com/libbpf/bpftool.git || true
-    cd "${BPFTOOL_DIR}"/src
-    make
-    cp "${BPFTOOL_DIR}"/src/bpftool "${INSTALL_DIR}/bin/bpftool"
-    echo -e "${COLOR_GREEN}bpftool is installed ${COLOR_OFF}"
-    popd
-    touch "${DEPS_DIR}/bpftool_installed"
+    CMAKE_FLAGS+=(-DBPFOBJECT_BPFTOOL_EXE="${INSTALL_DIR}/bin/bpftool")
 }
-
 
 build_katran() {
-    pushd .
-    KATRAN_BUILD_DIR=$BUILD_DIR/build
-    rm -rf "$KATRAN_BUILD_DIR"
-    mkdir -p "$KATRAN_BUILD_DIR"
-
-    cd "$KATRAN_BUILD_DIR" || exit
-    LIB_BPF_PREFIX="$INSTALL_DIR"
-
-    # Base set of CMake flags
-    CMAKE_FLAGS="-DCMAKE_PREFIX_PATH=$INSTALL_DIR \
-    -DCMAKE_INSTALL_PREFIX=$INSTALL_DIR \
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-    -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=ON \
-    -DLIB_BPF_PREFIX=$LIB_BPF_PREFIX \
-    -DCMAKE_CXX_STANDARD=17 \
-    -DBUILD_TESTS=On"
-
-    # build_bpf_modules_opensource.sh builds the BPF programs, below.
-    CMAKE_FLAGS="$CMAKE_FLAGS -DKATRAN_BUILD_BPF=OFF"
-
-    # CMake no longer reads the CMAKE_BUILD_* environment variables.
-    if [ -n "$CMAKE_BUILD_EXAMPLE_THRIFT" ]; then
-        CMAKE_FLAGS="$CMAKE_FLAGS -DKATRAN_BUILD_EXAMPLE_THRIFT=ON"
+    # A tree configured by the from-source version of this script finds the
+    # folly it built in deps/.
+    if grep -qs LIB_BPF_PREFIX "${KATRAN_BUILD_DIR}/CMakeCache.txt"; then
+        rm -rf "${KATRAN_BUILD_DIR}"
     fi
-    if [ -n "$CMAKE_BUILD_EXAMPLE_GRPC" ]; then
-        CMAKE_FLAGS="$CMAKE_FLAGS -DKATRAN_BUILD_EXAMPLE_GRPC=ON"
-    fi
-    if [ -n "$CMAKE_BUILD_TOOLS" ]; then
-        CMAKE_FLAGS="$CMAKE_FLAGS -DKATRAN_BUILD_TOOLS=ON"
-    fi
-    if [ -n "$CMAKE_BUILD_KATRAN_TPR" ]; then
-        CMAKE_FLAGS="$CMAKE_FLAGS -DKATRAN_BUILD_TPR=ON"
-    fi
-
-    # Append verbose flag if VERBOSE is set to 1
-    if [ "$VERBOSE" -eq 1 ]; then
-        CMAKE_FLAGS="$CMAKE_FLAGS -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON"
-    fi
-
-    # Run CMake with the constructed flags
-    cmake $CMAKE_FLAGS "$ROOT_DIR"
-
-    make -j "$NCPUS"
-    popd
+    cmake -S "${ROOT_DIR}" -B "${KATRAN_BUILD_DIR}" "${CMAKE_FLAGS[@]}"
+    cmake --build "${KATRAN_BUILD_DIR}" -j "$NCPUS"
     "${ROOT_DIR}"/build_bpf_modules_opensource.sh \
         -s "${ROOT_DIR}"                          \
-        -b "${BUILD_DIR}"                         \
-        2>/dev/null
+        -b "${BUILD_DIR}"
     # The scripts in the root dir look for the BPF programs where CMake puts them.
     ln -sfn ../deps/bpfprog/bpf "${KATRAN_BUILD_DIR}/bpf"
 }
 
 test_katran() {
-    pushd .
-    cd "$BUILD_DIR"/build/katran/lib/tests/
-    ctest -V
-    cd ../testing/
-    ctest -V
-    popd
+    ctest --test-dir "${KATRAN_BUILD_DIR}" --output-on-failure -j "$NCPUS"
 }
 
-get_dev_tools
-get_required_libs
-get_libevent
-get_gflags
-get_fast_float
-get_folly
-get_clang
-get_gtest
+if command -v apt-get >/dev/null; then
+  get_packages_apt
+  if [ "$BUILD_KATRAN_TPR" = ON ]; then
+    get_bpftool
+  fi
+else
+  get_packages_dnf
+fi
+get_cmake
 get_libbpf
-if [ "$BUILD_EXAMPLE_THRIFT" -eq 1 ]; then
-  get_fizz
-  get_wangle
-  get_zstd
-  get_fbthrift
-fi
-if [ "$BUILD_EXAMPLE_GRPC" -eq 1 ]; then
-  get_grpc
-fi
-if [ "$BUILD_KATRAN_TPR" -eq 1 ]; then
-  get_bpftool
-fi
 if [ -z "$INSTALL_DEPS_ONLY" ]; then
   build_katran
   test_katran
