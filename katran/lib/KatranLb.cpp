@@ -1163,6 +1163,9 @@ bool KatranLb::delVip(const VipKey& vip) {
       updateVipMap(ModifyAction::DEL, storedVipKey);
     }
   }
+  if (vipToDownRealsInnerMapFds_.count(vip) > 0) {
+    removeVipFromVipToDownRealsMap(vip);
+  }
   vips_.erase(vip_iter);
   return true;
 }

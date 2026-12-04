@@ -261,7 +261,8 @@ class KatranLb {
    * @param VipKey& vip
    * @return true on success
    *
-   * helper function to delete vip
+   * helper function to delete vip, including its entry in the
+   * vip_to_down_reals_map
    */
   bool delVip(const VipKey& vip);
 
