@@ -1147,6 +1147,7 @@ bool KatranLb::delVip(const VipKey& vip) {
     return false;
   }
 
+  freedRealsDownMarksVips_.erase(vip);
   auto vip_reals = vip_iter->second.getReals();
   // decreasing ref count for reals. delete em if it became 0
   for (auto& vip_real : vip_reals) {
@@ -3619,6 +3620,8 @@ bool KatranLb::removeVipFromVipToDownRealsMap(const VipKey& vip) {
     return false;
   }
   controllerDownMarks_.erase(vip);
+  // only once the map is gone: until then, reuse must still clear its marks
+  freedRealsDownMarksVips_.erase(vip);
 
   auto fdIter = vipToDownRealsInnerMapFds_.find(vip);
   if (fdIter != vipToDownRealsInnerMapFds_.end()) {

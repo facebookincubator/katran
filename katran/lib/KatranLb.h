@@ -1175,7 +1175,8 @@ class KatranLb {
    * @param VipKey vip to remove from the state map
    * @return true on success
    *
-   * helper function to remove a VIP from the vip_to_down_reals_map
+   * helper function to remove a VIP from the vip_to_down_reals_map. Also
+   * undoes enableFreedRealsDownMarks for the VIP.
    */
   bool removeVipFromVipToDownRealsMap(const VipKey& vip);
 
@@ -1196,6 +1197,7 @@ class KatranLb {
    * adds every freed real index to the VIP's down reals map until the index is
    * reused, starting with the indexes freed so far, so UDP flow migration
    * moves flows still pinned to them.
+   * removeVipFromVipToDownRealsMap and delVip undo it.
    */
   bool enableFreedRealsDownMarks(const VipKey& vip);
 
