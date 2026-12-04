@@ -19,6 +19,7 @@
 #include <folly/io/async/EventBaseManager.h>
 #include <folly/io/async/ScopedEventBaseThread.h>
 #include <glog/logging.h>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -57,6 +58,12 @@ class DirectEncapApiBase {
  public:
   DirectEncapApiBase() = default;
   virtual ~DirectEncapApiBase() {
+    // A subclass that skips stopKillswitchChecks() leaves the window this
+    // guard exists to close.
+    if (!stopChecksCalled_.load()) {
+      LOG(DFATAL) << "the derived destructor did not call "
+                     "stopKillswitchChecks() before destroying its state";
+    }
     // Explicitly destroy stats pollers before evbThread_.
     kdeStatsPoller_.reset();
     kdeStatsOtel_.reset();
@@ -69,6 +76,12 @@ class DirectEncapApiBase {
   bool installWithParamsImpl(const KdeInstallParams& params);
 
  protected:
+  // Retires the killswitch check. Every derived destructor must call this
+  // first, with mutex_ unheld: the check runs on evbThread_, which a base
+  // member joins only after the derived state and the other base members are
+  // gone, and it calls pure virtuals and reads rolloutCheck_.
+  void stopKillswitchChecks();
+
   virtual bool initImpl(const KdeInstallParams& params) = 0;
   virtual void uninstallImpl() = 0;
   virtual void checkKillswitch() = 0;
@@ -83,6 +96,7 @@ class DirectEncapApiBase {
   std::unique_ptr<katran_tpr::KdeStatsOtel> kdeStatsOtel_;
   std::shared_ptr<bool> stopped_{std::make_shared<bool>(false)};
   std::function<bool()> rolloutCheck_;
+  std::atomic<bool> stopChecksCalled_{false};
 
   static constexpr uint32_t kRolloutCheckIntervalMs = 60 * 1000;
 };

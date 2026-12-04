@@ -31,6 +31,23 @@ bool DirectEncapApiBase::initialized() {
   return getImpl() != nullptr;
 }
 
+void DirectEncapApiBase::stopKillswitchChecks() {
+  stopChecksCalled_.store(true);
+  // *stopped_ is read by the check on the EventBase thread, so write it there
+  // too. Waiting also lets a check that is already running finish, and every
+  // check tests the flag before it touches anything else.
+  if (auto* evb = evbThread_.getEventBase()) {
+    evb->runImmediatelyOrRunInEventBaseThreadAndWait(
+        [this]() { *stopped_ = true; });
+  } else {
+    LOG(ERROR) << "no EventBase to retire the killswitch check on";
+  }
+  // Their destructors cancel their own timeouts on this thread and wait, and
+  // they hold getImpl(), so they go while this object is still complete.
+  kdeStatsPoller_.reset();
+  kdeStatsOtel_.reset();
+}
+
 bool DirectEncapApiBase::installWithParamsImpl(const KdeInstallParams& params) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (initialized()) {

@@ -40,6 +40,7 @@ class DirectEncapClientApi : public DirectEncapApiBase {
   static std::shared_ptr<DirectEncapClientApi> getInstance();
 
   ~DirectEncapClientApi() override {
+    stopKillswitchChecks();
     uninstallImpl();
   }
 
