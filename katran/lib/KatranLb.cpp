@@ -3642,6 +3642,11 @@ bool KatranLb::removeRealFromVipToDownRealsMap(
   if (marks != controllerDownMarks_.end()) {
     marks->second.erase(realIndex);
   }
+  if (freedRealsDownMarksVips_.count(vip) > 0 &&
+      freedRealNums_.count(realIndex) > 0) {
+    VLOG(3) << "Keeping freed real " << realIndex << " down until it is reused";
+    return true;
+  }
   return unmarkDownReal(vip, realIndex);
 }
 

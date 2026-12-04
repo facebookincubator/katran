@@ -1186,7 +1186,8 @@ class KatranLb {
    * @return true on success
    *
    * helper function to remove a real from a specific VIP in the
-   * vip_to_down_reals_map
+   * vip_to_down_reals_map. After enableFreedRealsDownMarks, a freed index
+   * stays until it is reused.
    */
   bool removeRealFromVipToDownRealsMap(const VipKey& vip, uint32_t realIndex);
 
