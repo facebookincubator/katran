@@ -3292,6 +3292,17 @@ bool KatranLb::updateRealsMap(
     lbStats_.bpfFailedCalls++;
     return false;
   } else {
+    // the freed-index marks were for the departed address this write replaced;
+    // a controller's mark stays, for flows still cached to that address
+    if (freedRealNums_.erase(num) > 0) {
+      for (const auto& vip : freedRealsDownMarksVips_) {
+        auto marks = controllerDownMarks_.find(vip);
+        if (marks == controllerDownMarks_.end() ||
+            marks->second.count(num) == 0) {
+          unmarkDownReal(vip, num);
+        }
+      }
+    }
     return true;
   }
 };
@@ -3308,6 +3319,12 @@ void KatranLb::decreaseRefCountForReal(const folly::IPAddress& real) {
     realNums_.push_back(num);
     reals_.erase(real_iter);
     numToReals_.erase(num);
+    // reals[num] keeps the address, so an LRU entry can still pin a flow to it
+    // until the index is reused
+    freedRealNums_.insert(num);
+    for (const auto& vip : freedRealsDownMarksVips_) {
+      markDownReal(vip, num);
+    }
 
     if (!realsIdCallbacks_.empty()) {
       for (auto& callback : realsIdCallbacks_) {
@@ -3515,6 +3532,14 @@ void KatranLb::revalidateServerIds(const std::vector<QuicReal>& quicReals) {
 bool KatranLb::addDownRealToVipToDownRealsMap(
     const VipKey& vip,
     uint32_t realIndex) {
+  if (!markDownReal(vip, realIndex)) {
+    return false;
+  }
+  controllerDownMarks_[vip].insert(realIndex);
+  return true;
+}
+
+bool KatranLb::markDownReal(const VipKey& vip, uint32_t realIndex) {
   VLOG(3) << "Adding real " << realIndex << " to down reals map for vip "
           << vip.address << " - " << vip.port << " - " << vip.proto;
   auto vipIter = vips_.find(vip);
@@ -3593,6 +3618,7 @@ bool KatranLb::removeVipFromVipToDownRealsMap(const VipKey& vip) {
     lbStats_.bpfFailedCalls++;
     return false;
   }
+  controllerDownMarks_.erase(vip);
 
   auto fdIter = vipToDownRealsInnerMapFds_.find(vip);
   if (fdIter != vipToDownRealsInnerMapFds_.end()) {
@@ -3609,6 +3635,14 @@ bool KatranLb::removeVipFromVipToDownRealsMap(const VipKey& vip) {
 bool KatranLb::removeRealFromVipToDownRealsMap(
     const VipKey& vip,
     uint32_t realIndex) {
+  auto marks = controllerDownMarks_.find(vip);
+  if (marks != controllerDownMarks_.end()) {
+    marks->second.erase(realIndex);
+  }
+  return unmarkDownReal(vip, realIndex);
+}
+
+bool KatranLb::unmarkDownReal(const VipKey& vip, uint32_t realIndex) {
   VLOG(3) << "Removing real " << realIndex << " from vip " << vip.address << ":"
           << vip.port << " vip proto: " << vip.proto << " from "
           << "vip_to_down_reals_map";
@@ -3632,6 +3666,23 @@ bool KatranLb::removeRealFromVipToDownRealsMap(
     return false;
   }
 
+  return true;
+}
+
+bool KatranLb::enableFreedRealsDownMarks(const VipKey& vip) {
+  if (vips_.find(vip) == vips_.end()) {
+    LOG(ERROR)
+        << "Trying to enable freed reals down marks for non-existing vip";
+    return false;
+  }
+  freedRealsDownMarksVips_.insert(vip);
+  for (const auto realIndex : freedRealNums_) {
+    // a failure here means the inner map can't be created or written, so
+    // retrying the other indexes would only repeat it
+    if (!markDownReal(vip, realIndex)) {
+      return false;
+    }
+  }
   return true;
 }
 

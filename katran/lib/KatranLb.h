@@ -1189,6 +1189,16 @@ class KatranLb {
    */
   bool removeRealFromVipToDownRealsMap(const VipKey& vip, uint32_t realIndex);
 
+  /**
+   * @param VipKey vip to modify
+   * @return true on success
+   *
+   * adds every freed real index to the VIP's down reals map until the index is
+   * reused, starting with the indexes freed so far, so UDP flow migration
+   * moves flows still pinned to them.
+   */
+  bool enableFreedRealsDownMarks(const VipKey& vip);
+
  private:
   /**
    * update vipmap(add or remove vip) in forwarding plane
@@ -1261,6 +1271,13 @@ class KatranLb {
    * vipToDownRealsInnerMapFds_ invariant on cache misses
    */
   bool downRealsInnerMapInstalled(const VipKey& vip);
+
+  /**
+   * add or remove a real index in the vip's down reals map, without changing
+   * which marks the controller holds
+   */
+  bool markDownReal(const VipKey& vip, uint32_t realIndex);
+  bool unmarkDownReal(const VipKey& vip, uint32_t realIndex);
 
   /**
    * helper function to decrease real's ref count and delete it from
@@ -1541,6 +1558,21 @@ class KatranLb {
    * which a userns + BPF token process lacks.
    */
   std::unordered_map<VipKey, int, VipKeyHasher> vipToDownRealsInnerMapFds_;
+
+  /**
+   * real indexes freed and not reused yet, whose reals map entry still holds
+   * the departed address, and the VIPs that get them as down reals
+   * (enableFreedRealsDownMarks)
+   */
+  std::unordered_set<uint32_t> freedRealNums_;
+  std::unordered_set<VipKey, VipKeyHasher> freedRealsDownMarksVips_;
+
+  /**
+   * marks the controller added and has not removed. Reusing a freed index
+   * clears only the marks added because it was freed
+   */
+  std::unordered_map<VipKey, std::unordered_set<uint32_t>, VipKeyHasher>
+      controllerDownMarks_;
 
   /**
    * map of src address to dst mapping. used for source based routing.
