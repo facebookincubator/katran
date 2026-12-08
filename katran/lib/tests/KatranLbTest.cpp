@@ -667,6 +667,16 @@ TEST(GlobalLruOwnersTest, noForwardingCores) {
   EXPECT_TRUE(globalLruOwners(0, {}, /*perNumaNode=*/true).empty());
 }
 
+TEST(GlobalLruMapTypeTest, lruHashByDefault) {
+  EXPECT_FALSE(KatranConfig{}.globalLruHashMap);
+  EXPECT_EQ(
+      globalLruMapType(KatranConfig{}.globalLruHashMap), kBpfMapTypeLruHash);
+}
+
+TEST(GlobalLruMapTypeTest, plainHashWhenSet) {
+  EXPECT_EQ(globalLruMapType(/*hashMap=*/true), kBpfMapTypeHash);
+}
+
 TEST(UniqueGlobalLruFdsTest, eachSharedFdOnceWithFallback) {
   EXPECT_EQ(
       uniqueGlobalLruFds({5, 6, 5, 6}, 9, /*includeFallback=*/true),

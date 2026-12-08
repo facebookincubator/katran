@@ -176,6 +176,14 @@ std::vector<size_t> globalLruOwners(
     bool perNumaNode);
 
 /**
+ * BPF map type of the global lru maps and of their map-in-map prototype, which
+ * must match: kBpfMapTypeHash with hashMap (KatranConfig::globalLruHashMap),
+ * otherwise kBpfMapTypeLruHash. XDP only looks these maps up and userspace is
+ * their only writer, so a hash map that never evicts behaves the same for XDP.
+ */
+unsigned int globalLruMapType(bool hashMap);
+
+/**
  * Returns each fd in perCoreFds once, in order, followed by fallbackFd when
  * includeFallback is set and fallbackFd is valid.
  */
@@ -1356,6 +1364,13 @@ class KatranLb {
    * @param globalLru Attach the cpu-specific global_lru maps
    */
   void attachLrus(bool flowDebug = false, bool globalLru = false);
+
+  /**
+   * create a global lru map (globalLruMapType(config_.globalLruHashMap)).
+   * used for the per-core maps and the prototype, so their types match.
+   * returns fd on success, -1 on failure.
+   */
+  int createGlobalLruMap(int size, int flags, int numaNode);
 
   /**
    * create and save the fd of a map used for global lru

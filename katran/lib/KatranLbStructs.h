@@ -163,6 +163,11 @@ struct KatranMonitorConfig {
  * @param globalLruSize sets the size of the per-cpu global lru maps
  * @param globalLruPerNumaNode if set, forwarding cores on the same NUMA node
  * share one global lru map; by default each core has its own copy
+ * @param globalLruHashMap if set, the global lru maps (and their map-in-map
+ * prototype) are preallocated BPF_MAP_TYPE_HASH maps, which never evict and
+ * fail updates of new keys with E2BIG when full; by default they are
+ * BPF_MAP_TYPE_LRU_HASH maps, which evict silently when full. fallback_glru,
+ * defined in the bpf program, stays an LRU hash either way
  * @param uint32_t mainInterfaceIndex, if not specified (0) then
  * we'll attempt to resolve mainInterface name to the interface index
  * @param uint32_t hcInterfaceIndex, if not specified (0) then
@@ -224,6 +229,7 @@ struct KatranConfig {
   bool cleanupOnShutdown = true;
   bool xdpHasFrags = false;
   bool globalLruPerNumaNode = false;
+  bool globalLruHashMap = false;
 };
 
 /**

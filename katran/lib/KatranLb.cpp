@@ -426,6 +426,20 @@ void KatranLb::attachFlowDebugLru(int core) {
   VLOG(3) << "Set cpu core " << core << "flow map id to " << map_fd;
 }
 
+int KatranLb::createGlobalLruMap(int size, int flags, int numaNode) {
+  // The per-core maps and the map-in-map prototype both come from here, so
+  // their types match (the kernel rejects an inner map that doesn't match the
+  // prototype).
+  return bpfAdapter_->createNamedBpfMap(
+      KatranLbMaps::global_lru,
+      globalLruMapType(config_.globalLruHashMap),
+      sizeof(struct flow_key),
+      sizeof(uint32_t),
+      size,
+      flags,
+      numaNode);
+}
+
 void KatranLb::initGlobalLruMapForCore(
     int core,
     int size,
@@ -434,14 +448,7 @@ void KatranLb::initGlobalLruMapForCore(
   VLOG(0) << __func__;
   int lru_fd;
   VLOG(3) << "Creating global lru for core " << core;
-  lru_fd = bpfAdapter_->createNamedBpfMap(
-      KatranLbMaps::global_lru,
-      kBpfMapTypeLruHash,
-      sizeof(struct flow_key),
-      sizeof(uint32_t),
-      size,
-      flags,
-      numaNode);
+  lru_fd = createGlobalLruMap(size, flags, numaNode);
   if (lru_fd < 0) {
     LOG(ERROR) << "can't create global lru for core: " << core;
     throw std::runtime_error(
@@ -460,14 +467,8 @@ void KatranLb::initGlobalLruPrototypeMap() {
     proto_fd = globalLruMapsFd_[forwardingCores_[kFirstElem]];
   } else {
     VLOG(3) << "Creating generic flow debug lru";
-    proto_fd = bpfAdapter_->createNamedBpfMap(
-        KatranLbMaps::global_lru,
-        kBpfMapTypeLruHash,
-        sizeof(struct flow_key),
-        sizeof(uint32_t),
-        katran::kFallbackLruSize,
-        kMapNoFlags,
-        kNoNuma);
+    proto_fd =
+        createGlobalLruMap(katran::kFallbackLruSize, kMapNoFlags, kNoNuma);
   }
   if (proto_fd < 0) {
     throw std::runtime_error(
@@ -505,6 +506,10 @@ void KatranLb::attachGlobalLru(int core) {
             folly::errnoStr(errno)));
   }
   VLOG(1) << "Set cpu core " << core << "global_lru map id to " << map_fd;
+}
+
+unsigned int globalLruMapType(bool hashMap) {
+  return hashMap ? kBpfMapTypeHash : kBpfMapTypeLruHash;
 }
 
 std::vector<size_t> globalLruOwners(
