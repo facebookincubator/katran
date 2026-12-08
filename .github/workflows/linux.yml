@@ -136,6 +136,39 @@ jobs:
       if: always()
       run: sccache --show-stats
 
+  # build_katran.sh where it takes other paths than on Ubuntu 24.04: dnf on
+  # CentOS Stream 9, and on Ubuntu 22.04 a CMake download and a libbpf build.
+  # Privileged, so that the testers can run the BPF programs.
+  build_katran_sh_distros:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["quay.io/centos/centos:stream9", "ubuntu:22.04"]
+    container:
+      image: ${{ matrix.image }}
+      options: --privileged
+    steps:
+
+    - uses: actions/checkout@v6
+
+    - name: Build and test with build_katran.sh
+      run: ./build_katran.sh
+
+    # build_katran.sh builds the BPF programs outside its CMake build, so ctest
+    # has no BPF tests. The tester exits 0 when a fixture fails.
+    - name: Test the BPF programs
+      run: |
+        run_fixtures() {
+          _build/build/katran/lib/testing/katran_tester -test_from_fixtures "$@" \
+            > tester.log 2>&1 || { cat tester.log; return 1; }
+          grep -a "result: " tester.log
+          ! grep -a -q "result: .*Failed" tester.log
+        }
+        run_fixtures -balancer_prog _build/deps/bpfprog/bpf/balancer_test.bpf.o
+        run_fixtures -gue -balancer_prog _build/deps/bpfprog/bpf/balancer_test_gue.bpf.o
+
   # Loads every BPF program into the verifiers of the LTS kernels from the
   # oldest katran supports, and of the newest kernel. The tests above run only
   # the test builds of the balancer, on the runner's kernel.
