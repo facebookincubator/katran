@@ -135,3 +135,68 @@ jobs:
     - name: Show sccache stats
       if: always()
       run: sccache --show-stats
+
+  # Loads every BPF program into the verifiers of the LTS kernels from the
+  # oldest katran supports, and of the newest kernel. The tests above run only
+  # the test builds of the balancer, on the runner's kernel.
+  bpf_kernels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The runner's clang and the newest release.
+        clang: [18, 23]
+    steps:
+
+    - uses: actions/checkout@v6
+
+    - uses: actions/setup-go@v6
+      with:
+        go-version: "1.26"
+        cache: false
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends qemu-system-x86 linux-tools-generic
+        command -v clang-${{ matrix.clang }} ||
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- ${{ matrix.clang }}
+        CGO_ENABLED=0 go install github.com/ti-mo/vimto@v0.0.0-20261102143415-ab035a22b740
+        sudo chmod 0666 /dev/kvm
+
+    - name: Build the BPF programs
+      run: >
+        clang-${{ matrix.clang }} --version &&
+        cmake -B build -DKATRAN_BPF_ONLY=ON
+        -DKATRAN_BPF_CLANG=clang-${{ matrix.clang }} &&
+        cmake --build build -j "$(nproc)"
+
+    # vimto boots each kernel from cilium's ci-kernels images, with the runner's
+    # filesystem as its root. bpffs refuses names with dots.
+    - name: Load the BPF programs on each kernel
+      run: |
+        cat > build/load.sh <<'EOF'
+        bpffs=$(mktemp -d)
+        mount -t bpf bpf "$bpffs" || exit 1
+        rc=0
+        for obj in "$@"; do
+          pin=$bpffs/$(basename "$obj" | tr . _)
+          if out=$("$BPFTOOL" prog loadall "$obj" "$pin" 2>&1); then
+            echo "ok      $(uname -r) $obj"
+          else
+            echo "FAILED  $(uname -r) $obj"; echo "$out" | tail -n 40; rc=1
+          fi
+          rm -rf "$pin"
+        done
+        exit $rc
+        EOF
+        # Ubuntu's bpftool command only runs the bpftool of the running kernel.
+        bpftools=(/usr/lib/linux-tools/*/bpftool)
+        export BPFTOOL=${bpftools[0]}
+        rc=0
+        for kernel in 5.10 5.15 6.1 6.6 6.12 6.18 stable; do
+          vimto -sudo -memory size=1G -kernel "ghcr.io/cilium/ci-kernels:$kernel" \
+            exec -- /bin/bash build/load.sh build/bpf/*.o || rc=1
+        done
+        exit $rc
