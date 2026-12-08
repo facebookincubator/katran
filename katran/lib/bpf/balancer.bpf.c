@@ -604,15 +604,16 @@ __attribute__((__always_inline__)) static inline void
 increment_quic_cid_version_stats(
     struct lb_quic_packets_stats* quic_packets_stats,
     __u8 cid_version) {
-  if (cid_version == QUIC_CONNID_VERSION_V1) {
-    quic_packets_stats->cid_v1 += 1;
-  } else if (cid_version == QUIC_CONNID_VERSION_V2) {
-    quic_packets_stats->cid_v2 += 1;
-  } else if (cid_version == QUIC_CONNID_VERSION_V3) {
-    quic_packets_stats->cid_v3 += 1;
-  } else {
-    quic_packets_stats->cid_v0 += 1;
-  }
+  _Static_assert(
+      offsetof(struct lb_quic_packets_stats, cid_v3) -
+              offsetof(struct lb_quic_packets_stats, cid_v0) ==
+          3 * sizeof(__u64),
+      "cid_v0 to cid_v3 must be adjacent");
+  // Not an if chain: clang 22+ turns one into an index of version - 1, which
+  // verifiers before 6.8 can't bound.
+  __u64* cid_v = (__u64*)((char*)quic_packets_stats +
+                          offsetof(struct lb_quic_packets_stats, cid_v0));
+  cid_v[cid_version & 0x3] += 1;
 }
 
 __attribute__((__always_inline__)) static inline int update_vip_lru_miss_stats(
