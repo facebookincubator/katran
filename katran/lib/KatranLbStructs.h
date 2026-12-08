@@ -161,6 +161,8 @@ struct KatranMonitorConfig {
  * @param HashFunction hashFunction to create hash ring
  * @param flowDebug if set, creates and populates extra debugging maps
  * @param globalLruSize sets the size of the per-cpu global lru maps
+ * @param globalLruPerNumaNode if set, forwarding cores on the same NUMA node
+ * share one global lru map; by default each core has its own copy
  * @param uint32_t mainInterfaceIndex, if not specified (0) then
  * we'll attempt to resolve mainInterface name to the interface index
  * @param uint32_t hcInterfaceIndex, if not specified (0) then
@@ -221,6 +223,7 @@ struct KatranConfig {
   uint32_t hcInterfaceIndex = kUnspecifiedInterfaceIndex;
   bool cleanupOnShutdown = true;
   bool xdpHasFrags = false;
+  bool globalLruPerNumaNode = false;
 };
 
 /**

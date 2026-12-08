@@ -28,6 +28,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "katran/lib/BalancerStructs.h"
@@ -505,6 +507,23 @@ void KatranLb::attachGlobalLru(int core) {
   VLOG(1) << "Set cpu core " << core << "global_lru map id to " << map_fd;
 }
 
+std::vector<size_t> globalLruOwners(
+    size_t numForwardingCores,
+    const std::vector<int32_t>& numaNodes,
+    bool perNumaNode) {
+  std::vector<size_t> owners(numForwardingCores);
+  std::unordered_map<int32_t, size_t> ownerForNode;
+  for (size_t i = 0; i < numForwardingCores; i++) {
+    if (!perNumaNode) {
+      owners[i] = i;
+      continue;
+    }
+    int32_t node = numaNodes.empty() ? kNoNuma : numaNodes[i];
+    owners[i] = ownerForNode.emplace(node, i).first->second;
+  }
+  return owners;
+}
+
 void KatranLb::initLrus(bool flowDebug, bool globalLru) {
   bool forwarding_cores_specified{false};
   bool numa_mapping_specified{false};
@@ -518,6 +537,8 @@ void KatranLb::initLrus(bool flowDebug, bool globalLru) {
       numa_mapping_specified = true;
     }
     auto per_core_lru_size = config_.LruSize / forwardingCores_.size();
+    auto global_lru_owners = globalLruOwners(
+        forwardingCores_.size(), numaNodes_, config_.globalLruPerNumaNode);
     VLOG(2) << "per core lru size: " << per_core_lru_size;
     for (int i = 0; i < forwardingCores_.size(); i++) {
       auto core = forwardingCores_[i];
@@ -545,8 +566,13 @@ void KatranLb::initLrus(bool flowDebug, bool globalLru) {
             core, per_core_lru_size, lru_map_flags, numa_node);
       }
       if (globalLru) {
-        initGlobalLruMapForCore(
-            core, config_.globalLruSize, lru_map_flags, numa_node);
+        if (global_lru_owners[i] == static_cast<size_t>(i)) {
+          initGlobalLruMapForCore(
+              core, config_.globalLruSize, lru_map_flags, numa_node);
+        } else {
+          globalLruMapsFd_[core] =
+              globalLruMapsFd_[forwardingCores_[global_lru_owners[i]]];
+        }
       }
     }
     forwarding_cores_specified = true;
@@ -3460,9 +3486,14 @@ void KatranLb::removeRealsIdCallback(RealsIdCallback* callback) {
 }
 
 std::vector<int> KatranLb::getGlobalLruMapsFds() {
+  // Cores can share a map (globalLruPerNumaNode); return each fd once.
   std::vector<int> result;
+  std::unordered_set<int> seen;
   for (auto& forwardingCore : forwardingCores_) {
-    result.push_back(globalLruMapsFd_[forwardingCore]);
+    int fd = globalLruMapsFd_[forwardingCore];
+    if (seen.insert(fd).second) {
+      result.push_back(fd);
+    }
   }
   if (globalLruFallbackFd_ >= 0) {
     result.push_back(globalLruFallbackFd_);

@@ -638,4 +638,33 @@ TEST(KatranLbFloodTest, underFloodWhenAnyCpuExceedsThreshold) {
   ASSERT_TRUE(KatranLb::isUnderFloodFromConnRateStats(stats, 3, kNowNs));
 }
 
+TEST(GlobalLruOwnersTest, perCoreByDefault) {
+  EXPECT_FALSE(KatranConfig{}.globalLruPerNumaNode);
+}
+
+TEST(GlobalLruOwnersTest, perCoreWhenNotPerNumaNode) {
+  EXPECT_EQ(
+      globalLruOwners(3, {0, 0, 1}, /*perNumaNode=*/false),
+      (std::vector<size_t>{0, 1, 2}));
+}
+
+TEST(GlobalLruOwnersTest, firstCoreOnEachNodeOwnsTheMap) {
+  EXPECT_EQ(
+      globalLruOwners(5, {0, 1, 0, 1, 0}, /*perNumaNode=*/true),
+      (std::vector<size_t>{0, 1, 0, 1, 0}));
+  EXPECT_EQ(
+      globalLruOwners(4, {1, 1, 0, 0}, /*perNumaNode=*/true),
+      (std::vector<size_t>{0, 0, 2, 2}));
+}
+
+TEST(GlobalLruOwnersTest, oneSharedMapWithoutNumaMapping) {
+  EXPECT_EQ(
+      globalLruOwners(3, {}, /*perNumaNode=*/true),
+      (std::vector<size_t>{0, 0, 0}));
+}
+
+TEST(GlobalLruOwnersTest, noForwardingCores) {
+  EXPECT_TRUE(globalLruOwners(0, {}, /*perNumaNode=*/true).empty());
+}
+
 } // namespace katran

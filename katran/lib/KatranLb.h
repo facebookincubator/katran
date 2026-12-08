@@ -163,6 +163,19 @@ constexpr folly::StringPiece kHealthcheckerProgName = "healthcheck_encap";
 } // namespace
 
 /**
+ * For each forwarding core (by position), returns the position of the core
+ * whose global lru map it uses. Without perNumaNode every core owns its own
+ * map. With it, a core uses the map of the first core on its NUMA node, or of
+ * the first core overall when numaNodes is empty. XDP only reads the global
+ * lru and every core needs the same routes, so per-core copies only multiply
+ * the writes and the memory.
+ */
+std::vector<size_t> globalLruOwners(
+    size_t numForwardingCores,
+    const std::vector<int32_t>& numaNodes,
+    bool perNumaNode);
+
+/**
  * This class implements all routines to interact with katran load balancer
  */
 class KatranLb {
