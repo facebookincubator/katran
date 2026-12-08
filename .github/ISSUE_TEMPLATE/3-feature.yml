@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest a change or a new feature.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What you are trying to do, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds you considered
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you send a pull request?
+      options:
+        - "Yes"
+        - "Maybe, with guidance"
+        - "No"

@@ -1,0 +1,19 @@
+name: Question
+description: Ask how to set up or use katran.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [EXAMPLE.md](https://github.com/facebookincubator/katran/blob/main/EXAMPLE.md) sets up katran with the example servers, and [USAGE.md](https://github.com/facebookincubator/katran/blob/main/USAGE.md) describes the library.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Topology, how katran is attached, and what you already tried.

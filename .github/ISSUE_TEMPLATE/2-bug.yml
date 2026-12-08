@@ -1,0 +1,82 @@
+name: Bug report
+description: Wrong forwarding, healthcheck or library behavior, crashes, or BPF programs that fail to load.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report security issues privately through the [Meta Bug Bounty](https://bugbounty.meta.com/) program, not here.
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Existing issues
+      options:
+        - label: I searched the existing issues and this is not a duplicate.
+          required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      multiple: true
+      options:
+        - Forwarding (balancer BPF program)
+        - Healthcheck forwarding
+        - Decap BPF program
+        - KatranLb C++ library
+        - Example thrift server
+        - Example gRPC server or Go client
+        - xdpdump
+        - TCP packet router (TPR)
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Configuration (VIPs, reals, flags), commands, and the traffic you sent.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: katran commit
+      description: Output of `git rev-parse HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: Kernel and distribution
+      description: Output of `uname -r`, and the distribution.
+      placeholder: 6.8.0-51-generic, Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: attach
+    attributes:
+      label: NIC driver and XDP mode
+      description: Driver from `ethtool -i <interface>`. Native or generic XDP (`ip link show <interface>` prints `xdp` or `xdpgeneric`), and standalone or shared through a root program.
+      placeholder: mlx5_core, native, standalone
+  - type: input
+    id: clang
+    attributes:
+      label: clang version
+      description: For BPF load failures, `clang --version` of the compiler that built the BPF programs.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Server log, and for load failures the full libbpf or verifier output.
+      render: text
+  - type: textarea
+    id: debug
+    attributes:
+      label: Network state
+      description: For forwarding problems, the output of `collect_debug_lb.sh` on the load balancer and `collect_debug_real.sh` on a real (both in the repository root), and a tcpdump on each. Remove anything private.

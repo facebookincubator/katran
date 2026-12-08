@@ -1,0 +1,62 @@
+name: Build or test failure
+description: katran, its examples or its tests fail to build, or ctest fails.
+labels: [build]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A build break often hits many people at once. Please check the [existing build issues](https://github.com/facebookincubator/katran/issues?q=is%3Aissue+build) first.
+  - type: dropdown
+    id: method
+    attributes:
+      label: Build method
+      options:
+        - CMake, as in README.md
+        - build_katran.sh (deprecated)
+        - getdeps.py
+        - Other (describe in Commands)
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: katran commit
+      description: Output of `git rev-parse HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and architecture
+      placeholder: Ubuntu 24.04, x86_64
+    validations:
+      required: true
+  - type: textarea
+    id: toolchain
+    attributes:
+      label: Toolchain versions
+      description: Output of `cmake --version; c++ --version; clang --version; pkg-config --modversion libbpf`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: commands
+    attributes:
+      label: Commands
+      description: Every command you ran, with all `-D` options.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: First error
+      description: The first error and about 50 lines before it, as text, not a screenshot.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Full log
+      description: Optional. Drag the full build log here as a .txt file.
