@@ -102,6 +102,36 @@ jobs:
     - name: Build
       run: cmake --build build -j "$(nproc)"
 
+    - name: Test
+      run: ctest --test-dir build --output-on-failure --no-tests=error
+
+    # Each server attaches to a veth behind xdp_root, as in EXAMPLE.md, and has
+    # to serve on its port. The thrift one is also configured with its client.
+    - name: Run the example servers
+      env:
+        KATRAN_INTERFACE: katran0
+      run: |
+        sudo ip link add katran0 type veth peer name katran1
+        sudo ip link set katran0 up
+        sudo ip link set katran1 up
+        wait_port() {
+          timeout 300 sh -c "until ss -ltn | grep -q ':$1 '; do sleep 1; done"
+        }
+        ./start_katran_simple_server.sh > simple.log 2>&1 &
+        wait_port 12307 || { cat simple.log; exit 1; }
+        client="build/example/simple_katran_client -logtostderr"
+        $client -A -t 10.100.1.1:80
+        $client -a -t 10.100.1.1:80 -r 10.200.200.1
+        $client -l 2>&1 | tee list.log
+        grep -q 10.200.200.1 list.log
+        # The brackets keep pkill's own command line from matching.
+        sudo pkill -f '[s]imple_katran_server -balancer_prog'
+        wait
+        ./start_katran_grpc_server.sh > grpc.log 2>&1 &
+        wait_port 50051 || { cat grpc.log; exit 1; }
+        sudo pkill -f '[k]atran_server_grpc -balancer_prog'
+        wait
+
     - name: Show sccache stats
       if: always()
       run: sccache --show-stats
