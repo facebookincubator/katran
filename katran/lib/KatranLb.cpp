@@ -3485,20 +3485,31 @@ void KatranLb::removeRealsIdCallback(RealsIdCallback* callback) {
   }
 }
 
-std::vector<int> KatranLb::getGlobalLruMapsFds() {
-  // Cores can share a map (globalLruPerNumaNode); return each fd once.
+std::vector<int> uniqueGlobalLruFds(
+    const std::vector<int>& perCoreFds,
+    int fallbackFd,
+    bool includeFallback) {
   std::vector<int> result;
   std::unordered_set<int> seen;
-  for (auto& forwardingCore : forwardingCores_) {
-    int fd = globalLruMapsFd_[forwardingCore];
+  for (int fd : perCoreFds) {
     if (seen.insert(fd).second) {
       result.push_back(fd);
     }
   }
-  if (globalLruFallbackFd_ >= 0) {
-    result.push_back(globalLruFallbackFd_);
+  if (includeFallback && fallbackFd >= 0) {
+    result.push_back(fallbackFd);
   }
   return result;
+}
+
+std::vector<int> KatranLb::getGlobalLruMapsFds(bool includeFallback) {
+  // Cores can share a map (globalLruPerNumaNode).
+  std::vector<int> perCoreFds;
+  perCoreFds.reserve(forwardingCores_.size());
+  for (auto& forwardingCore : forwardingCores_) {
+    perCoreFds.push_back(globalLruMapsFd_[forwardingCore]);
+  }
+  return uniqueGlobalLruFds(perCoreFds, globalLruFallbackFd_, includeFallback);
 }
 
 lb_stats KatranLb::getSidRoutingStatsForVip(const VipKey& vip) {

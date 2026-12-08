@@ -667,4 +667,22 @@ TEST(GlobalLruOwnersTest, noForwardingCores) {
   EXPECT_TRUE(globalLruOwners(0, {}, /*perNumaNode=*/true).empty());
 }
 
+TEST(UniqueGlobalLruFdsTest, eachSharedFdOnceWithFallback) {
+  EXPECT_EQ(
+      uniqueGlobalLruFds({5, 6, 5, 6}, 9, /*includeFallback=*/true),
+      (std::vector<int>{5, 6, 9}));
+}
+
+TEST(UniqueGlobalLruFdsTest, fallbackLeftOut) {
+  EXPECT_EQ(
+      uniqueGlobalLruFds({5, 6, 5, 6}, 9, /*includeFallback=*/false),
+      (std::vector<int>{5, 6}));
+}
+
+TEST(UniqueGlobalLruFdsTest, noFallbackMap) {
+  EXPECT_EQ(
+      uniqueGlobalLruFds({5}, -1, /*includeFallback=*/true),
+      (std::vector<int>{5}));
+}
+
 } // namespace katran

@@ -176,6 +176,15 @@ std::vector<size_t> globalLruOwners(
     bool perNumaNode);
 
 /**
+ * Returns each fd in perCoreFds once, in order, followed by fallbackFd when
+ * includeFallback is set and fallbackFd is valid.
+ */
+std::vector<int> uniqueGlobalLruFds(
+    const std::vector<int>& perCoreFds,
+    int fallbackFd,
+    bool includeFallback);
+
+/**
  * This class implements all routines to interact with katran load balancer
  */
 class KatranLb {
@@ -1124,9 +1133,11 @@ class KatranLb {
   void removeRealsIdCallback(RealsIdCallback* callback);
 
   /**
-   * Returns the fds of the global lru maps
+   * Returns the fds of the global lru maps, each once. With includeFallback
+   * the fallback_glru map, which XDP reads only for a core without a map in
+   * global_lru_maps, is included as well.
    */
-  std::vector<int> getGlobalLruMapsFds();
+  std::vector<int> getGlobalLruMapsFds(bool includeFallback = true);
 
   /**
    * @return int fd of the katran's bpf map
