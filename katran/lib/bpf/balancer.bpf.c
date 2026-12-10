@@ -769,6 +769,18 @@ process_packet(struct xdp_md* xdp, __u64 nh_off, bool is_ipv6) {
   }
   protocol = pckt.flow.proto;
 
+#ifdef INLINE_DECAP_GENERIC
+  /*
+   * handle_if_icmp fills the description of an ICMP error from the packet it
+   * quotes: the protocol and ports below are the quoted packet's, and whoever
+   * sent the ICMP message wrote them. They say nothing about the headers of
+   * the packet in hand, which are ICMP, so it is not an encapsulated packet
+   * however they read. Decapsulating it would strip the ICMP header and leave
+   * the sender's own bytes as a packet katran received.
+   */
+  const bool from_icmp = (pckt.flags & F_ICMP);
+#endif // of INLINE_DECAP_GENERIC
+
 #ifdef INLINE_DECAP_IPIP
   /* This is to workaround a verifier issue for 5.2.
    * The reason is that 5.2 verifier does not handle register
@@ -795,7 +807,7 @@ process_packet(struct xdp_md* xdp, __u64 nh_off, bool is_ipv6) {
    * any value 0-255. In 5.2, "__unreachable" code is verified
    * and it caused verifier failure.
    */
-  if (protocol == IPPROTO_IPIP) {
+  if (!from_icmp && protocol == IPPROTO_IPIP) {
     bool pass = true;
     __u32 decap_flags = 0;
     action = check_decap_dst(&pckt, is_ipv6, &pass, &decap_flags);
@@ -804,7 +816,7 @@ process_packet(struct xdp_md* xdp, __u64 nh_off, bool is_ipv6) {
     }
     return process_encaped_ipip_pckt(
         &data, &data_end, xdp, &is_ipv6, &protocol, pass);
-  } else if (protocol == IPPROTO_IPV6) {
+  } else if (!from_icmp && protocol == IPPROTO_IPV6) {
     bool pass = true;
     __u32 decap_flags = 0;
     action = check_decap_dst(&pckt, is_ipv6, &pass, &decap_flags);
@@ -825,7 +837,7 @@ process_packet(struct xdp_md* xdp, __u64 nh_off, bool is_ipv6) {
       return XDP_DROP;
     }
 #ifdef INLINE_DECAP_GUE
-    if (pckt.flow.port16[1] == bpf_htons(GUE_DPORT)) {
+    if (!from_icmp && pckt.flow.port16[1] == bpf_htons(GUE_DPORT)) {
       bool pass = true;
       __u32 decap_flags = 0;
       action = check_decap_dst(&pckt, is_ipv6, &pass, &decap_flags);
