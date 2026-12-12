@@ -3105,9 +3105,9 @@ KatranLb::PurgeResponse KatranLb::purgeVipLruMap(
   return response;
 }
 
-KatranLb::PurgeResponse KatranLb::purgeVipLruMapForReal(
+KatranLb::PurgeResponse KatranLb::purgeLruMapForReal(
     int mapFd,
-    const flow_key& filter,
+    const flow_key* filter,
     uint32_t realPos) {
   PurgeResponse response;
   if (bpfAdapter_->isBatchOpsEnabled()) {
@@ -3121,14 +3121,19 @@ KatranLb::PurgeResponse KatranLb::purgeVipLruMapForReal(
       return response;
     }
     for (auto& [key, value] : foundMap) {
-      if (key.proto == filter.proto && key.port16[1] == filter.port16[1] &&
-          key.dstv6[0] == filter.dstv6[0] && key.dstv6[1] == filter.dstv6[1] &&
-          key.dstv6[2] == filter.dstv6[2] && key.dstv6[3] == filter.dstv6[3]) {
-        // for a single cpu map we only care about the first value
-        auto pos = value[0].pos;
-        if (pos == realPos) {
-          keysToDelete.insert(key);
-        }
+      if (filter != nullptr &&
+          (key.proto != filter->proto ||
+           key.port16[1] != filter->port16[1] ||
+           key.dstv6[0] != filter->dstv6[0] ||
+           key.dstv6[1] != filter->dstv6[1] ||
+           key.dstv6[2] != filter->dstv6[2] ||
+           key.dstv6[3] != filter->dstv6[3])) {
+        continue;
+      }
+      // for a single cpu map we only care about the first value
+      auto pos = value[0].pos;
+      if (pos == realPos) {
+        keysToDelete.insert(key);
       }
     }
     int deleteRes = BpfBatchUtil::bpfMapDeleteBatch(mapFd, keysToDelete);
@@ -3146,10 +3151,14 @@ KatranLb::PurgeResponse KatranLb::purgeVipLruMapForReal(
     memset(&nextKey, 0, sizeof(nextKey));
     for (int i = 0; i < kLruMaxLookups; i++) {
       int lookupRes = bpfAdapter_->bpfMapGetNextKey(mapFd, &key, &nextKey);
-      if (i != 0 && key.proto == filter.proto &&
-          key.port16[1] == filter.port16[1] &&
-          key.dstv6[0] == filter.dstv6[0] && key.dstv6[1] == filter.dstv6[1] &&
-          key.dstv6[2] == filter.dstv6[2] && key.dstv6[3] == filter.dstv6[3]) {
+      if (i != 0 &&
+          (filter == nullptr ||
+           (key.proto == filter->proto &&
+            key.port16[1] == filter->port16[1] &&
+            key.dstv6[0] == filter->dstv6[0] &&
+            key.dstv6[1] == filter->dstv6[1] &&
+            key.dstv6[2] == filter->dstv6[2] &&
+            key.dstv6[3] == filter->dstv6[3]))) {
         int valueRes = bpfAdapter_->bpfMapLookupElement(mapFd, &key, &value);
         if (valueRes == 0 && value.pos == realPos) {
           int delRes = bpfAdapter_->bpfMapDeleteElement(mapFd, &key);
@@ -3175,6 +3184,34 @@ KatranLb::PurgeResponse KatranLb::purgeVipLruMapForReal(
     }
   }
 
+  return response;
+}
+
+KatranLb::PurgeResponse KatranLb::purgeVipLruMapForReal(
+    int mapFd,
+    const flow_key& filter,
+    uint32_t realPos) {
+  return purgeLruMapForReal(mapFd, &filter, realPos);
+}
+
+KatranLb::PurgeResponse KatranLb::purgeLruForRealIndex(uint32_t realPos) {
+  PurgeResponse response;
+  std::vector<int> mapFds;
+  mapFds.reserve(forwardingCores_.size() + 1); // +1 fallback cache
+  for (const auto core : forwardingCores_) {
+    mapFds.push_back(lruMapsFd_[core]);
+  }
+  mapFds.push_back(bpfAdapter_->getMapFdByName(KatranLbMaps::fallback_cache));
+  for (const auto mapFd : mapFds) {
+    if (mapFd <= 0) {
+      continue;
+    }
+    auto mapResp = purgeLruMapForReal(mapFd, /*filter=*/nullptr, realPos);
+    response.deletedCount += mapResp.deletedCount;
+    if (!mapResp.error.empty()) {
+      response.error = mapResp.error;
+    }
+  }
   return response;
 }
 
@@ -3381,6 +3418,21 @@ uint32_t KatranLb::increaseRefCountForReal(
     RealMeta rmeta;
     auto rnum = realNums_[0];
     realNums_.pop_front();
+    // The LRUs store only the real's index, and reals[num] keeps the departed
+    // address so cached flows can stay on it (#80). Now that this index is
+    // about to point at a different real, drop those flows first: otherwise
+    // they follow the index to the new real even when it belongs to another
+    // VIP. They rehash onto their own VIP's ring on the next packet.
+    if (!config_.testing && freedRealNums_.count(rnum) > 0) {
+      auto purgeResp = purgeLruForRealIndex(rnum);
+      if (!purgeResp.error.empty()) {
+        LOG(ERROR) << "Failed to purge lru entries for reused real index " << rnum
+                   << ", error: " << purgeResp.error;
+      } else {
+        VLOG(2) << "Purged " << purgeResp.deletedCount
+                << " lru entries for reused real index " << rnum;
+      }
+    }
     numToReals_[rnum] = real;
     rmeta.refCount = 1;
     rmeta.num = rnum;
