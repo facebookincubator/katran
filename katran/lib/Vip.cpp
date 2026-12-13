@@ -66,6 +66,13 @@ std::vector<RealPos> Vip::batchRealsUpdate(std::vector<UpdateReal>& ureals) {
 
 std::vector<RealPos> Vip::recalculateHashRing() {
   auto reals = getRealsAndWeight();
+  // skipping 0 weight, same as getEndpoints()
+  reals.erase(
+      std::remove_if(
+          reals.begin(),
+          reals.end(),
+          [](const Endpoint& real) { return real.weight == 0; }),
+      reals.end());
   return calculateHashRing(reals);
 }
 

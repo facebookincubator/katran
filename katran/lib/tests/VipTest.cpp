@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <iostream>
 
+#include "katran/lib/MaglevHash.h"
 #include "katran/lib/Vip.h"
 
 namespace katran {
@@ -220,6 +221,40 @@ TEST(VipTest, ConstructorWithFlagsAndCustomRingSize) {
   EXPECT_EQ(vip.getVipNum(), 42u);
   EXPECT_EQ(vip.getVipFlags(), 0b1010u);
   EXPECT_EQ(vip.getChRingSize(), ringSize);
+}
+
+TEST(VipTest, ZeroWeightRealStaysOutOfRingAfterRecalculation) {
+  const uint32_t ringSize = 257;
+  Vip vip(1, 0, ringSize, HashFunction::MaglevV2);
+  std::vector<int> ring(ringSize, -1);
+  auto applyDelta = [&ring](const std::vector<RealPos>& delta) {
+    for (const auto& pos : delta) {
+      ring[pos.pos] = pos.real;
+    }
+  };
+
+  std::vector<UpdateReal> reals = {
+      {ModifyAction::ADD, {1, 5, 1}},
+      {ModifyAction::ADD, {2, 2, 2}},
+      {ModifyAction::ADD, {3, 1, 3}},
+  };
+  applyDelta(vip.batchRealsUpdate(reals));
+
+  // drain real 1 by setting its weight to 0
+  applyDelta(vip.addReal({1, 0, 1}));
+  ASSERT_EQ(std::count(ring.begin(), ring.end(), 1), 0);
+
+  // KatranLb::changeHashFunctionForVip does this
+  vip.setHashFunction(HashFunction::Maglev);
+  auto delta = vip.recalculateHashRing();
+  EXPECT_GT(delta.size(), 0u);
+  applyDelta(delta);
+
+  EXPECT_EQ(std::count(ring.begin(), ring.end(), 1), 0);
+  MaglevHash maglev;
+  EXPECT_EQ(ring, maglev.generateHashRing({{2, 2, 2}, {3, 1, 3}}, ringSize));
+  // the drained real is still listed with weight 0
+  EXPECT_EQ(vip.getRealsAndWeight().size(), 3u);
 }
 
 } // namespace katran
