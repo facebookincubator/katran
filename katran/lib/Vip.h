@@ -33,6 +33,12 @@ struct RealPos {
   uint32_t pos;
 };
 
+/**
+ * Real number of an empty ch ring slot. Real numbers start from 1, and the
+ * datapath drops packets that hash to a slot with real 0.
+ */
+constexpr uint32_t kUnmappedRealNum = 0;
+
 enum class ModifyAction {
   ADD,
   DEL,
@@ -160,10 +166,15 @@ class Vip {
 
  private:
   /**
-   * helper function which will modify reals_ and return vector of reals after
-   * this modification
+   * helper function which will modify reals_
+   * @return true if reals_ changed
    */
-  std::vector<Endpoint> getEndpoints(std::vector<UpdateReal>& ureals);
+  bool applyRealUpdates(const std::vector<UpdateReal>& ureals);
+
+  /**
+   * @return reals with non-zero weight, sorted by hash
+   */
+  std::vector<Endpoint> getActiveEndpoints() const;
 
   /**
    * helper function to calculate hash ring and return delta

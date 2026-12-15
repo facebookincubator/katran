@@ -183,6 +183,66 @@ TEST(VipTest, ZeroWeightRealExcludedFromHashRing) {
   EXPECT_EQ(vip.getReals().size(), 2u);
 }
 
+TEST(VipTest, RecalculateHashRingKeepsZeroWeightRealOut) {
+  Vip vip(1);
+  UpdateReal ureal{};
+  ureal.action = ModifyAction::ADD;
+  std::vector<UpdateReal> adds;
+  for (int i = 0; i < 2; i++) {
+    ureal.updatedReal.num = i;
+    ureal.updatedReal.weight = 5;
+    ureal.updatedReal.hash = i;
+    adds.push_back(ureal);
+  }
+  vip.batchRealsUpdate(adds);
+
+  ureal.updatedReal.num = 0;
+  ureal.updatedReal.weight = 0;
+  ureal.updatedReal.hash = 0;
+  std::vector<UpdateReal> drain = {ureal};
+  vip.batchRealsUpdate(drain);
+
+  EXPECT_TRUE(vip.recalculateHashRing().empty());
+}
+
+void expectWholeRingUnmapped(
+    const Vip& vip,
+    const std::vector<RealPos>& delta) {
+  ASSERT_EQ(delta.size(), vip.getChRingSize());
+  EXPECT_TRUE(std::all_of(delta.begin(), delta.end(), [](const RealPos& p) {
+    return p.real == kUnmappedRealNum;
+  }));
+}
+
+TEST(VipTest, DrainingLastActiveRealUnmapsRing) {
+  Vip vip(1);
+  UpdateReal ureal{};
+  ureal.action = ModifyAction::ADD;
+  std::vector<UpdateReal> adds;
+  for (int i = 1; i <= 2; i++) {
+    ureal.updatedReal.num = i;
+    ureal.updatedReal.weight = 5;
+    ureal.updatedReal.hash = i;
+    adds.push_back(ureal);
+  }
+  vip.batchRealsUpdate(adds);
+
+  std::vector<UpdateReal> drainFirst = {adds[0]};
+  drainFirst[0].updatedReal.weight = 0;
+  vip.batchRealsUpdate(drainFirst);
+
+  std::vector<UpdateReal> drainLast = {adds[1]};
+  drainLast[0].updatedReal.weight = 0;
+  expectWholeRingUnmapped(vip, vip.batchRealsUpdate(drainLast));
+  EXPECT_TRUE(vip.recalculateHashRing().empty());
+}
+
+TEST(VipTest, DeletingLastRealUnmapsRing) {
+  Vip vip(1);
+  vip.addReal(Endpoint{1, 5, 1});
+  expectWholeRingUnmapped(vip, vip.delReal(1));
+}
+
 TEST(VipTest, MixedAddDelInSingleBatch) {
   Vip vip(1);
   UpdateReal ureal{};

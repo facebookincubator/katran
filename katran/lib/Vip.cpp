@@ -17,6 +17,7 @@
 #include "Vip.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace katran {
 
@@ -43,30 +44,29 @@ void Vip::setHashFunction(HashFunction func) {
 std::vector<RealPos> Vip::calculateHashRing(std::vector<Endpoint> endpoints) {
   std::vector<RealPos> delta;
   RealPos new_pos;
-  if (endpoints.size() != 0) {
-    auto new_ch_ring = chash->generateHashRing(endpoints, chRingSize_);
+  auto new_ch_ring = chash->generateHashRing(std::move(endpoints), chRingSize_);
 
-    // compare new and old ch rings. send back only delta between em.
-    for (int i = 0; i < chRingSize_; i++) {
-      if (new_ch_ring[i] != chRing_[i]) {
-        new_pos.pos = i;
-        new_pos.real = new_ch_ring[i];
-        delta.push_back(new_pos);
-        chRing_[i] = new_ch_ring[i];
-      }
+  // compare new and old ch rings. send back only delta between em.
+  for (int i = 0; i < chRingSize_; i++) {
+    if (new_ch_ring[i] != chRing_[i]) {
+      new_pos.pos = i;
+      new_pos.real = new_ch_ring[i] < 0 ? kUnmappedRealNum : new_ch_ring[i];
+      delta.push_back(new_pos);
+      chRing_[i] = new_ch_ring[i];
     }
   }
   return delta;
 }
 
 std::vector<RealPos> Vip::batchRealsUpdate(std::vector<UpdateReal>& ureals) {
-  auto endpoints = getEndpoints(ureals);
-  return calculateHashRing(endpoints);
+  if (!applyRealUpdates(ureals)) {
+    return {};
+  }
+  return calculateHashRing(getActiveEndpoints());
 }
 
 std::vector<RealPos> Vip::recalculateHashRing() {
-  auto reals = getRealsAndWeight();
-  return calculateHashRing(reals);
+  return calculateHashRing(getActiveEndpoints());
 }
 
 std::vector<RealPos> Vip::addReal(Endpoint real) {
@@ -110,12 +110,10 @@ std::vector<Endpoint> Vip::getRealsAndWeight() {
   return endpoints;
 }
 
-std::vector<Endpoint> Vip::getEndpoints(std::vector<UpdateReal>& ureals) {
-  Endpoint endpoint;
-  std::vector<Endpoint> endpoints;
+bool Vip::applyRealUpdates(const std::vector<UpdateReal>& ureals) {
   bool reals_changed = false;
 
-  for (auto& ureal : ureals) {
+  for (const auto& ureal : ureals) {
     if (ureal.action == ModifyAction::DEL) {
       reals_.erase(ureal.updatedReal.num);
       reals_changed = true;
@@ -129,18 +127,18 @@ std::vector<Endpoint> Vip::getEndpoints(std::vector<UpdateReal>& ureals) {
     }
   }
 
-  if (reals_changed) {
-    for (auto& real : reals_) {
-      // skipping 0 weight
-      if (real.second.weight != 0) {
-        endpoint.num = real.first;
-        endpoint.weight = real.second.weight;
-        endpoint.hash = real.second.hash;
-        endpoints.push_back(endpoint);
-      }
+  return reals_changed;
+}
+
+std::vector<Endpoint> Vip::getActiveEndpoints() const {
+  std::vector<Endpoint> endpoints;
+  for (const auto& real : reals_) {
+    if (real.second.weight != 0) {
+      endpoints.push_back(
+          Endpoint{real.first, real.second.weight, real.second.hash});
     }
-    std::sort(endpoints.begin(), endpoints.end(), compareEndpoints);
   }
+  std::sort(endpoints.begin(), endpoints.end(), compareEndpoints);
   return endpoints;
 }
 
