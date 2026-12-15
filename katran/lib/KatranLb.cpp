@@ -547,10 +547,10 @@ void KatranLb::initLrus(bool flowDebug, bool globalLru) {
     VLOG(2) << "per core lru size: " << per_core_lru_size;
     for (int i = 0; i < forwardingCores_.size(); i++) {
       auto core = forwardingCores_[i];
-      if ((core > kMaxForwardingCores) || core < 0) {
+      if ((core >= kMaxForwardingCores) || core < 0) {
         LOG(FATAL) << "got core# " << core
                    << " which is not in supported range: [ 0: "
-                   << kMaxForwardingCores << " ]";
+                   << kMaxForwardingCores << " )";
         throw std::runtime_error("unsuported number of forwarding cores");
       }
       int numa_node = kNoNuma;
