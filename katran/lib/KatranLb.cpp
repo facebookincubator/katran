@@ -1346,14 +1346,15 @@ bool KatranLb::modifyRealsForVip(
         LOG(ERROR) << "trying to delete non-existing real";
         continue;
       }
-      if (std::find(
-              cur_reals.begin(), cur_reals.end(), real_iter->second.num) ==
-          cur_reals.end()) {
+      auto cur_real_iter =
+          std::find(cur_reals.begin(), cur_reals.end(), real_iter->second.num);
+      if (cur_real_iter == cur_reals.end()) {
         // this real doesn't belong to this vip
         LOG(ERROR) << fmt::format(
             "trying to delete non-existing real for the VIP: {}", vip.address);
         continue;
       }
+      cur_reals.erase(cur_real_iter);
       ureal.updatedReal.num = real_iter->second.num;
       decreaseRefCountForReal(raddr);
     } else {
@@ -1373,6 +1374,7 @@ bool KatranLb::modifyRealsForVip(
           LOG(ERROR) << "exhausted real's space";
           continue;
         }
+        cur_reals.push_back(rnum);
         ureal.updatedReal.num = rnum;
       }
       ureal.updatedReal.weight = real.weight;

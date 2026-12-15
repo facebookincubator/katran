@@ -280,6 +280,22 @@ TEST_F(KatranLbTest, testUpdateRealsHelper) {
   ASSERT_EQ(lb->getNumToRealMap().size(), kMaxNumOfReals);
 };
 
+TEST_F(KatranLbTest, duplicateNewRealInAddBatchIsFreedOnDelete) {
+  lb->addVip(v1);
+  ASSERT_TRUE(lb->modifyRealsForVip(ModifyAction::ADD, {r1, r1}, v1));
+  ASSERT_TRUE(lb->modifyRealsForVip(ModifyAction::DEL, {r1}, v1));
+  EXPECT_TRUE(lb->getNumToRealMap().empty());
+}
+
+TEST_F(KatranLbTest, duplicateRealInDelBatchKeepsOtherVipsReference) {
+  lb->addVip(v1);
+  lb->addVip(v2);
+  ASSERT_TRUE(lb->modifyRealsForVip(ModifyAction::ADD, {r1}, v1));
+  ASSERT_TRUE(lb->modifyRealsForVip(ModifyAction::ADD, {r1}, v2));
+  ASSERT_TRUE(lb->modifyRealsForVip(ModifyAction::DEL, {r1, r1}, v1));
+  EXPECT_EQ(lb->getNumToRealMap().size(), 1);
+}
+
 TEST_F(KatranLbTest, testUpdateQuicRealsHelper) {
   lb->addVip(v1);
   lb->addVip(v2);
