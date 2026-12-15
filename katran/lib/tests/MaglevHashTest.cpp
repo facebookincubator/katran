@@ -31,6 +31,18 @@ Endpoint makeEndpoint(uint32_t num, uint32_t weight, uint64_t hash) {
   return Endpoint{num, weight, hash};
 }
 
+// With the default ring size, hash 156164 gets skip == 65536, and with hash 837
+// alongside it, it fills the last empty slot from position 65536 of its
+// permutation, where offset + next * skip exceeds 2^32.
+const std::vector<Endpoint> kSkip65536Endpoints = {
+    makeEndpoint(0, 1, 156164),
+    makeEndpoint(1, 1, 837)};
+
+void expectFullRing(const std::vector<int>& ring) {
+  ASSERT_EQ(ring.size(), kDefaultChRingSize);
+  EXPECT_EQ(std::count(ring.begin(), ring.end(), -1), 0);
+}
+
 } // namespace
 
 // ---- MaglevHash (V1) ----
@@ -84,6 +96,12 @@ TEST(MaglevHashTest, HigherWeightGetsMoreSlots) {
   EXPECT_GT(count0, count1);
 }
 
+TEST(MaglevHashTest, LastPermutationPositionDoesNotOverflow) {
+  MaglevHash hasher;
+  expectFullRing(
+      hasher.generateHashRing(kSkip65536Endpoints, kDefaultChRingSize));
+}
+
 // ---- MaglevHashV2 ----
 
 TEST(MaglevHashV2Test, EmptyEndpointsAllNegativeOne) {
@@ -132,6 +150,20 @@ TEST(MaglevHashV2Test, HigherWeightGetsMoreSlots) {
   const auto count0 = std::count(ring.begin(), ring.end(), 0);
   const auto count1 = std::count(ring.begin(), ring.end(), 1);
   EXPECT_GT(count0, count1);
+}
+
+TEST(MaglevHashV2Test, LastPermutationPositionDoesNotOverflow) {
+  MaglevHashV2 hasher;
+  expectFullRing(
+      hasher.generateHashRing(kSkip65536Endpoints, kDefaultChRingSize));
+}
+
+TEST(MaglevHashV2Test, WeightsAbove2Pow31GetSlots) {
+  MaglevHashV2 hasher;
+  const std::vector<Endpoint> eps = {
+      makeEndpoint(0, 0xFFFFFFFF, 1000), makeEndpoint(1, 0xC0000000, 2000)};
+  const auto ring = hasher.generateHashRing(eps, kSmallRing);
+  EXPECT_GT(std::count(ring.begin(), ring.end(), 1), 0);
 }
 
 TEST(MaglevHashV2Test, V2ProducesDifferentRingThanV1ForUnequalWeights) {

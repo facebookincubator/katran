@@ -34,7 +34,7 @@ std::vector<int> MaglevHash::generateHashRing(
 
   uint32_t runs = 0;
   std::vector<uint32_t> permutation(endpoints.size() * 2, 0);
-  std::vector<uint32_t> next(endpoints.size(), 0);
+  std::vector<uint64_t> next(endpoints.size(), 0);
 
   for (int i = 0; i < endpoints.size(); i++) {
     genMaglevPermutation(permutation, endpoints[i], i, ring_size);

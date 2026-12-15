@@ -32,7 +32,7 @@ std::vector<int> MaglevHashV2::generateHashRing(
     return result;
   }
 
-  auto max_weight = 0;
+  uint32_t max_weight = 0;
   for (const auto& endpoint : endpoints) {
     if (endpoint.weight > max_weight) {
       max_weight = endpoint.weight;
@@ -41,8 +41,8 @@ std::vector<int> MaglevHashV2::generateHashRing(
 
   uint32_t runs = 0;
   std::vector<uint32_t> permutation(endpoints.size() * 2, 0);
-  std::vector<uint32_t> next(endpoints.size(), 0);
-  std::vector<uint32_t> cum_weight(endpoints.size(), 0);
+  std::vector<uint64_t> next(endpoints.size(), 0);
+  std::vector<uint64_t> cum_weight(endpoints.size(), 0);
 
   for (int i = 0; i < endpoints.size(); i++) {
     genMaglevPermutation(permutation, endpoints[i], i, ring_size);
