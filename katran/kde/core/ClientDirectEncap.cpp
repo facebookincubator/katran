@@ -11,22 +11,17 @@
 
 namespace katran_tpr {
 
-ClientDirectEncap::ClientDirectEncap(
-    const std::string& iface,
-    kde_zone clientZone,
-    decltype(oss_kde_zones)& zoneMap,
-    bool set_limits,
-    GuePort encapPort,
-    bool hostMode,
-    bool natMode)
-    : BaseDirectEncap(iface, zoneMap, set_limits),
+ClientDirectEncap::ClientDirectEncap(const directEncapParams& params)
+    : BaseDirectEncap(params.iface, params.zoneMap, params.set_limits),
       tcSkel_(BpfSkeleton<katran_de_tc_bpf>::make()),
-      clientZone_(clientZone),
-      encapPort_(encapPort),
-      hostMode_(hostMode),
-      natMode_(natMode) {
+      clientZone_(params.clientZone),
+      encapPort_(params.encapPort),
+      hostMode_(params.hostMode),
+      natMode_(params.natMode) {
+  cgroupPath_ = params.cgroupPath;
+  pin_ = params.pin;
   VLOG(1) << "kde client zone is " << clientZoneStr() << " value "
-          << clientZone;
+          << clientZone_;
 }
 
 ClientDirectEncap::~ClientDirectEncap() {

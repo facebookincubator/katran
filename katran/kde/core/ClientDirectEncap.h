@@ -12,16 +12,21 @@ enum class GuePort : uint16_t {
   KDE = 9887,
 };
 
+struct directEncapParams {
+  std::string iface;
+  kde_zone clientZone{KDE_ZONE_NONE};
+  decltype(oss_kde_zones)& zoneMap;
+  bool set_limits{false};
+  GuePort encapPort{GuePort::DEFAULT};
+  bool hostMode{false};
+  bool natMode{false};
+  std::string cgroupPath;
+  bool pin{false};
+};
+
 class ClientDirectEncap : public BaseDirectEncap {
  public:
-  explicit ClientDirectEncap(
-      const std::string& iface,
-      kde_zone clientZone,
-      decltype(oss_kde_zones)& zoneMap,
-      bool set_limits = false,
-      GuePort encapPort = GuePort::DEFAULT,
-      bool hostMode = false,
-      bool natMode = false);
+  explicit ClientDirectEncap(const directEncapParams& params);
 
   virtual ~ClientDirectEncap() override;
 

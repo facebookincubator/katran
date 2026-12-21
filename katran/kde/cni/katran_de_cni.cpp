@@ -74,15 +74,16 @@ folly::Expected<folly::Unit, std::string> attach(
   }
 
   katran_tpr::ClientDirectEncap client(
-      env("CNI_IFNAME"),
-      katran_tpr::parseZones(cfg.zone, oss_kde_zones),
-      oss_kde_zones,
-      /*set_limits=*/false,
-      cfg.kdePort ? katran_tpr::GuePort::KDE : katran_tpr::GuePort::DEFAULT,
-      /*hostMode=*/false,
-      cfg.natMode);
-  client.setCgroupPath(*cgroup);
-  client.setPin(true);
+      katran_tpr::directEncapParams{
+          .iface = env("CNI_IFNAME"),
+          .clientZone = katran_tpr::parseZones(cfg.zone, oss_kde_zones),
+          .zoneMap = oss_kde_zones,
+          .encapPort = cfg.kdePort ? katran_tpr::GuePort::KDE
+                                   : katran_tpr::GuePort::DEFAULT,
+          .natMode = cfg.natMode,
+          .cgroupPath = *cgroup,
+          .pin = true,
+      });
   auto res = client.init();
   if (res.hasError()) {
     // the client's destructor detaches whatever init attached

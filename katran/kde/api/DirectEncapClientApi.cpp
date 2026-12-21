@@ -87,11 +87,6 @@ bool DirectEncapClientApi::initImpl(const KdeInstallParams& params) {
     XLOG(ERR) << "Host mode install requires pinning (--pin-bss)";
     return false;
   }
-  katran_tpr::GuePort guePort = katran_tpr::GuePort::DEFAULT; // encapport
-  if (params.kdePort) {
-    guePort = katran_tpr::GuePort::KDE;
-  }
-
   // a client is in exactly one zone
   if (params.clientZone.find(',') != std::string::npos ||
       params.clientZone == "all") {
@@ -99,17 +94,18 @@ bool DirectEncapClientApi::initImpl(const KdeInstallParams& params) {
   }
 
   // Create the underlying client object.
-  auto client = std::make_unique<ClientDirectEncap>(
-      params.iface,
-      katran_tpr::parseZones(params.clientZone, params.zone_map),
-      params.zone_map,
-      /*set_limits=*/params.rlimitMemLock,
-      /*GuePort=*/guePort,
-      /*hostMode=*/params.hostMode,
-      /*natMode=*/params.natMode);
-  // TODO(shah256): remove the setters and just use constructor
-  client->setCgroupPath(params.cgroupPath);
-  client->setPin(params.pin);
+  directEncapParams clientParams{
+      .iface = params.iface,
+      .clientZone = parseZones(params.clientZone, params.zone_map),
+      .zoneMap = params.zone_map,
+      .set_limits = params.rlimitMemLock,
+      .encapPort = params.kdePort ? GuePort::KDE : GuePort::DEFAULT,
+      .hostMode = params.hostMode,
+      .natMode = params.natMode,
+      .cgroupPath = params.cgroupPath,
+      .pin = params.pin,
+  };
+  auto client = std::make_unique<ClientDirectEncap>(clientParams);
   auto res = client->init();
   if (res.hasError()) {
     XLOG(ERR) << "Katran DirectEncap Client failed to initialize, ERR: "
