@@ -6,9 +6,11 @@
 
 #include <CLI/CLI.hpp>
 #include <folly/IPAddress.h>
-#include "katran/kde/ctl/Utils.h"
+#include "katran/kde/core/BaseDirectEncap.h"
 
 namespace katran_de::ctl {
+
+using katran_tpr::DirectEncapMode;
 
 struct InstallArgs {
   std::string cgroup;
@@ -44,6 +46,26 @@ struct PingArgs {
   int threadCount{0};
 };
 
+// Reads stats of a KDE that another process installed, by finding its BPF
+// maps through the cgroup (sockops) and, for clients, the interface (TC).
+struct StatsArgs {
+  std::string cgroup;
+  std::string iface;
+  katran_tpr::DirectEncapMode mode{katran_tpr::DirectEncapMode::CLIENT};
+  // number of samples to print, 0 prints forever; ignored with json
+  int limit{0};
+  bool details{false};
+  // The version check is off by default and opt-in via --version-check:
+  // KDE_PROG_VERSION is never bumped so it guards nothing in practice, and its
+  // cgroup lookup used to fail spuriously. --skip-version-check is deprecated,
+  // kept only for back-compat; it is a no-op (and still forces the check off).
+  bool versionCheck{false};
+  bool skipVersionCheck{false};
+  bool json{false};
+  // with json: 0 prints raw counters once, N prints the delta over N seconds
+  int jsonDeltaSec{0};
+};
+
 class CliParser {
   static const CLI::Validator& ipAddress() {
     static const CLI::Validator validator{
@@ -74,8 +96,10 @@ class CliParser {
     vipsEnabled->excludes(vipsDisabled);
   }
 
-  static void
-  parseFlags(CLI::App* cmd, InstallArgs& installArgs, DirectEncapMode mode) {
+  static void parseFlags(
+      CLI::App* cmd,
+      InstallArgs& installArgs,
+      katran_tpr::DirectEncapMode mode) {
     cmd->add_option(
            "--cgroup",
            installArgs.cgroup,
@@ -119,7 +143,7 @@ class CliParser {
         installArgs.checkJK,
         "Check if JK is enabled before installing KDE. Defaults to false.");
 
-    if (mode == DirectEncapMode::SERVER) {
+    if (mode == katran_tpr::DirectEncapMode::SERVER) {
       cmd->add_option(
              "--direct-ip", installArgs.directIp, "server's ip address")
           ->required()
@@ -147,7 +171,7 @@ class CliParser {
       void install(const InstallArgs&),
       void clean(const CleanArgs&),
       void stats(const StatsArgs&, bool),
-      DirectEncapMode mode,
+      katran_tpr::DirectEncapMode mode,
       void ping(const PingArgs&) = nullptr) {
     auto gflagV = std::make_shared<int>(0);
     auto app = std::make_unique<CLI::App>("Katran DirectEncap CLI");
@@ -286,7 +310,7 @@ class CliParser {
       });
     }
 
-    if (mode == DirectEncapMode::CLIENT) {
+    if (mode == katran_tpr::DirectEncapMode::CLIENT) {
       CHECK(ping);
       auto pingArgs = std::make_shared<PingArgs>();
       CLI::App* pingCmd =

@@ -12,6 +12,7 @@
 #include "katran/kde/consts.h"
 #include "katran/kde/core/BaseDirectEncap.h"
 #include "katran/kde/core/KdeBpfUtil.h"
+#include "katran/kde/ctl/CliParser.h"
 
 namespace katran_de::ctl {
 
@@ -232,26 +233,6 @@ class StatsPrinter {
   std::optional<kde_tc_stats> tc_ = std::nullopt; // used only in client mode.
   decltype(oss_kde_zones)& zones_;
   DirectEncapMode mode_;
-};
-
-// Reads stats of a KDE that another process installed, by finding its BPF
-// maps through the cgroup (sockops) and, for clients, the interface (TC).
-struct StatsArgs {
-  std::string cgroup;
-  std::string iface;
-  DirectEncapMode mode{DirectEncapMode::CLIENT};
-  // number of samples to print, 0 prints forever; ignored with json
-  int limit{0};
-  bool details{false};
-  // The version check is off by default and opt-in via --version-check:
-  // KDE_PROG_VERSION is never bumped so it guards nothing in practice, and its
-  // cgroup lookup used to fail spuriously. --skip-version-check is deprecated,
-  // kept only for back-compat; it is a no-op (and still forces the check off).
-  bool versionCheck{false};
-  bool skipVersionCheck{false};
-  bool json{false};
-  // with json: 0 prints raw counters once, N prints the delta over N seconds
-  int jsonDeltaSec{0};
 };
 
 // Prints stats of the installed KDE. With statusCheck, also reports whether it
