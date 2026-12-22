@@ -332,4 +332,15 @@ inline int reportStats(
   return 0;
 }
 
+inline bool rolloutEnabled(
+    const std::function<bool()>& check,
+    bool valueOnError) {
+  try {
+    return check();
+  } catch (const std::exception& e) {
+    LOG(ERROR) << "Failed to evaluate KDE rollout check: " << e.what();
+    return valueOnError;
+  }
+}
+
 } // namespace katran_de::ctl

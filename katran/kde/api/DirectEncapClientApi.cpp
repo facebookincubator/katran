@@ -93,7 +93,6 @@ bool DirectEncapClientApi::initImpl(const KdeInstallParams& params) {
     XLOG(FATAL) << "Invalid KDE client zone: " << params.clientZone;
   }
 
-  // Create the underlying client object.
   directEncapParams clientParams{
       .iface = params.iface,
       .clientZone = parseZones(params.clientZone, params.zone_map),

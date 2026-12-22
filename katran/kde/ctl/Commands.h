@@ -8,9 +8,11 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
-#include "katran/kde/api/DirectEncapClientApi.h"
+#include "fb303/ServiceData.h"
 #include "katran/kde/consts.h"
+#include "katran/kde/core/ClientDirectEncap.h"
 #include "katran/kde/core/KdeStatsOtel.h"
+#include "katran/kde/core/KdeStatsPoller.h"
 #include "katran/kde/ctl/CliParser.h"
 #include "katran/kde/ctl/KatranDeThrift.h"
 #include "katran/kde/ctl/Utils.h"
@@ -27,31 +29,11 @@ struct InstallOpts {
 inline void runInstall(
     const InstallArgs& installArgs,
     const InstallOpts& opts) {
-  katran_de::KdeInstallParams params{
-      .detach = installArgs.detach,
-      .cgroupPath = installArgs.cgroup,
-      .iface = installArgs.iface,
-      .clientZone = installArgs.clientZone,
-      .pin = installArgs.pin,
-      .kdePort = installArgs.kdePort,
-      .hostMode = installArgs.hostMode,
-      .natMode = installArgs.natMode,
-      .zone_map = opts.zones,
-  };
-  if (installArgs.otel && !installArgs.detach) {
-    params.otelStats = (opts.makeOtelOptions) ? opts.makeOtelOptions()
-                                              : katran_tpr::KdeOtelOptions{};
-  }
-  if (installArgs.checkJK && opts.rolloutCheck) {
-    params.rolloutCheck = opts.rolloutCheck;
-  }
-  if (!katran_de::DirectEncapClientApi::installWithParams(params)) {
-    LOG(ERROR) << "Failed to install Katran DirectEncap";
-    exit(1);
-  }
-  if (installArgs.detach) {
-    LOG(INFO) << "Katran DirectEncap client install done, exiting.";
-    exit(0);
+  bool enabled = true;
+  if (installArgs.checkJK && opts.rolloutCheck &&
+      !rolloutEnabled(opts.rolloutCheck, false)) {
+    enabled = false;
+    LOG(INFO) << "Katran DirectEncap Client disabled by rollout check";
   }
 
   apache::thrift::util::ScopedServerThread thriftThread;
@@ -60,7 +42,6 @@ inline void runInstall(
           thriftThread,
           std::make_shared<KatranDeServiceHandler>(),
           opts.configureThrift)) {
-    katran_de::DirectEncapClientApi::uninstall();
     exit(1);
   }
 
@@ -69,19 +50,107 @@ inline void runInstall(
       &evb, [&](int) noexcept { evb.terminateLoopSoon(); }};
   signalHandler.registerSignalHandler(SIGTERM);
   signalHandler.registerSignalHandler(SIGINT);
+  facebook::fb303::fbData->setCounter(
+      "katran_de.client.enabled", enabled ? 1 : 0);
 
+  if (!enabled) {
+    // Stay up serving counters with no BPF attached, as the API version did.
+    if (!installArgs.detach) {
+      evb.loopForever();
+      thriftThread.stop();
+    }
+    return;
+  }
+  katran_tpr::directEncapParams params{
+      .iface = installArgs.iface,
+      .clientZone = katran_tpr::parseZones(installArgs.clientZone, opts.zones),
+      .zoneMap = opts.zones,
+      .set_limits = false,
+      .encapPort = installArgs.kdePort ? katran_tpr::GuePort::KDE
+                                       : katran_tpr::GuePort::DEFAULT,
+      .hostMode = installArgs.hostMode,
+      .natMode = installArgs.natMode,
+      .cgroupPath = installArgs.cgroup,
+      .pin = installArgs.pin,
+  };
+  auto client = std::make_unique<katran_tpr::ClientDirectEncap>(params);
+  auto res = client->init();
+  if (res.hasError()) {
+    LOG(FATAL) << "Katran DirectEncap Client failed to initialize, ERR: "
+               << res.error().what();
+  }
+  if (installArgs.detach) {
+    LOG(INFO) << "Katran DirectEncap client install done, exiting.";
+    client->detach();
+    exit(0);
+  }
+  facebook::fb303::fbData->setCounter("katran_de.client.running", 1);
+
+  std::unique_ptr<katran_tpr::KdeStatsPoller> kdeStatsPoller;
+  std::unique_ptr<katran_tpr::KdeStatsOtel> kdeStatsOtel;
+
+  if (installArgs.otel) {
+    katran_tpr::KdeStatsOtel::initGlobal(
+        (opts.makeOtelOptions) ? opts.makeOtelOptions()
+                               : katran_tpr::KdeOtelOptions{});
+    kdeStatsOtel =
+        std::make_unique<katran_tpr::KdeStatsOtel>(client.get(), &evb);
+    auto res = kdeStatsOtel->runStatsPoller();
+    if (res.hasError()) {
+      LOG(ERROR) << "Error initializing OTEL stats poller: "
+                 << res.error().what();
+    }
+  } else {
+    kdeStatsPoller = std::make_unique<katran_tpr::KdeStatsPoller>(
+        client.get(), &evb, "katran_de");
+    auto res = kdeStatsPoller->runStatsPoller();
+    if (res.hasError()) {
+      LOG(ERROR) << "Error initializing fb303 stats poller: "
+                 << res.error().what();
+    }
+  }
+
+  /* arm stats printer, killswitch on evb */
   StatsPrinter printer(
       /*details=*/installArgs.details,
       /*json=*/false,
       /*jsonDeltaSec=*/0,
       /*zones=*/opts.zones);
   std::function<void()> printStats = [&]() {
-    auto stats = katran_de::DirectEncapClientApi::stats();
-    printer.printNewStats(stats.so_stats, stats.tc_stats);
+    if (client) {
+      printer.printNewStats(client->getSoStats(), client->getTcStats());
+    }
     evb.runAfterDelay(printStats, 1000);
   };
   if (!installArgs.quiet) {
     evb.runAfterDelay(printStats, 1000);
+  }
+
+  std::function<void()> uninstall = [&]() {
+    if (!client) {
+      return;
+    }
+    kdeStatsPoller.reset();
+    kdeStatsOtel.reset();
+    katran_tpr::KdeStatsOtel::shutdownGlobal();
+    client.reset();
+    LOG(INFO) << "Katran DirectEncap Client shutdown";
+    facebook::fb303::fbData->setCounter("katran_de.client.running", 0);
+  };
+
+  /* arm the kill switch */
+  std::function<void()> checkKillSwitch = [&]() {
+    if (rolloutEnabled(opts.rolloutCheck, /*valueOnError=*/true)) {
+      evb.runAfterDelay(checkKillSwitch, 60 * 1000);
+      return;
+    } else {
+      LOG(INFO) << "Client killswitch disabled the feature, uninstalling...";
+      uninstall();
+      facebook::fb303::fbData->setCounter("katran_de.client.enabled", 0);
+    }
+  };
+  if (installArgs.checkJK && opts.rolloutCheck) {
+    evb.runAfterDelay(checkKillSwitch, 60 * 1000);
   }
 
   LOG(INFO)
@@ -89,7 +158,7 @@ inline void runInstall(
 
   evb.loopForever();
   thriftThread.stop(); // no-op when --thrift-port not set
-  katran_de::DirectEncapClientApi::uninstall();
+  uninstall();
 }
 
 } // namespace katran_de::ctl
