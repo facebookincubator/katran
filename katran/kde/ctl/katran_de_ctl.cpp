@@ -1,11 +1,11 @@
 #include <signal.h>
-#include <unistd.h>
+#include <functional>
 
 #include <CLI/CLI.hpp>
 #include <folly/IPAddress.h>
 #include <folly/init/Init.h>
 #include <folly/io/async/AsyncSignalHandler.h>
-#include <folly/io/async/ScopedEventBaseThread.h>
+#include <folly/io/async/EventBase.h>
 #include <glog/logging.h>
 #include <thrift/lib/cpp2/util/ScopedServerThread.h>
 
@@ -22,17 +22,6 @@ using namespace katran_de::ctl;
 namespace {
 
 void install(const InstallArgs& installArgs) {
-  folly::ScopedEventBaseThread evbThread;
-  apache::thrift::util::ScopedServerThread thriftThread;
-  folly::CallbackAsyncSignalHandler signalHandler{
-      evbThread.getEventBase(), [&](int) noexcept {
-        thriftThread.stop(); // no-op when --thrift-port not set
-        katran_de::DirectEncapClientApi::uninstall();
-        exit(0);
-      }};
-  signalHandler.registerSignalHandler(SIGTERM);
-  signalHandler.registerSignalHandler(SIGINT);
-
   katran_de::KdeInstallParams apiArgs{
       .detach = installArgs.detach,
       .cgroupPath = installArgs.cgroup,
@@ -50,31 +39,42 @@ void install(const InstallArgs& installArgs) {
     LOG(ERROR) << "Failed to install Katran DirectEncap";
     exit(1);
   }
-
   if (installArgs.detach) {
     LOG(INFO) << "Katran DirectEncap client install done, exiting.";
     exit(0);
   }
 
+  apache::thrift::util::ScopedServerThread thriftThread;
   if (!startCounterExport(installArgs.thriftPort, thriftThread)) {
     katran_de::DirectEncapClientApi::uninstall();
     exit(1);
   }
 
-  LOG(INFO)
-      << "Katran DirectEncap client is running... <Ctrl+C> to exit with cleanup";
+  folly::EventBase evb;
+  folly::CallbackAsyncSignalHandler signalHandler{
+      &evb, [&](int) noexcept { evb.terminateLoopSoon(); }};
+  signalHandler.registerSignalHandler(SIGTERM);
+  signalHandler.registerSignalHandler(SIGINT);
+
   StatsPrinter printer(
       /*details=*/installArgs.details,
       /*json=*/false,
       /*jsonDeltaSec=*/0,
-      oss_kde_zones);
-  while (true) {
-    if (!installArgs.quiet) {
-      auto stats = katran_de::DirectEncapClientApi::stats();
-      printer.printNewStats(stats.so_stats, stats.tc_stats);
-    }
-    sleep(1);
+      /*zones=*/oss_kde_zones);
+  std::function<void()> printStats = [&]() {
+    auto stats = katran_de::DirectEncapClientApi::stats();
+    printer.printNewStats(stats.so_stats, stats.tc_stats);
+    evb.runAfterDelay(printStats, 1000);
+  };
+  if (!installArgs.quiet) {
+    evb.runAfterDelay(printStats, 1000);
   }
+
+  LOG(INFO)
+      << "Katran DirectEncap client is running... <Ctrl+C> to exit with cleanup";
+  evb.loopForever();
+  thriftThread.stop(); // no-op when --thrift-port not set
+  katran_de::DirectEncapClientApi::uninstall();
 }
 
 void clean(const CleanArgs& cleanArgs) {
