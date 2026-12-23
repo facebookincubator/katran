@@ -74,8 +74,7 @@ inline void runInstall(
       .pin = installArgs.pin,
   };
   auto client = std::make_unique<katran_tpr::ClientDirectEncap>(params);
-  auto res = client->init();
-  if (res.hasError()) {
+  if (auto res = client->init(); res.hasError()) {
     LOG(FATAL) << "Katran DirectEncap Client failed to initialize, ERR: "
                << res.error().what();
   }
