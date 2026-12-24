@@ -172,6 +172,11 @@ void KdeStatsPoller::updateStatsPeriodically() {
                 static_cast<int64_t>(newSoStats.client_tuple_removed));
       }
       auto newTcStats = clientKde->getTcStats();
+      // Cumulative, unlike the 60s window below: a reader diffs two fb303
+      // scrapes to get the bytes encapsulated in between.
+      facebook::fb303::fbData->setCounter(
+          statsNamePrefix_ + ".client.encap_bytes_payload.raw",
+          newTcStats.encap_payload_bytes);
       if (prevTcStats_) {
         auto diffTcStats = KdeBpfUtil::diffTcStats(newTcStats, *prevTcStats_);
         clientEncapPackets_.add(diffTcStats.encap_ok);
