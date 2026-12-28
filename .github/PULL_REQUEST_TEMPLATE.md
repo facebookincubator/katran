@@ -1,3 +1,7 @@
+## Before opening this pull request
+
+- [ ] I updated my branch with the latest upstream `main` and reran the relevant tests.
+
 ## Summary
 
 <!-- What this changes and why. Link the issue it fixes, for example "Fixes #123". -->

@@ -71,7 +71,10 @@ On Ubuntu 24.04:
 
     sudo apt-get install libre2-dev libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc libbpfcc-dev llvm-dev linux-tools-common linux-tools-$(uname -r)
 
-While we run Meta's CI on CentOS, we do our best to support OSS build on recent Ubuntu versions. If you have any issues with build or need older Ubuntu versions - open github issue or better send us PR :)
+While we run Meta's CI on CentOS, we do our best to support builds on recent
+Ubuntu versions. Before opening an issue, update your checkout to the latest
+upstream `main` and check whether the problem still occurs. See the
+[contributing guide](CONTRIBUTING.md) for what to include in an issue or pull request.
 
 ### build_katran.sh (deprecated)
 

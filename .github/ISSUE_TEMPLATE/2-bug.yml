@@ -6,6 +6,8 @@ body:
     attributes:
       value: |
         Report security issues privately through the [Meta Bug Bounty](https://bugbounty.meta.com/) program, not here.
+
+        Update your checkout to the latest upstream `main` and check whether the bug still occurs before filing. If you can't retest, tell us why in Steps to reproduce.
   - type: checkboxes
     id: searched
     attributes:

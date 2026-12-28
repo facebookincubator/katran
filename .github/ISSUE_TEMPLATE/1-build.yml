@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        Update your checkout to the latest upstream `main` and rerun the failing build or test before filing. If you can't retest, tell us why in Commands.
+
         A build break often hits many people at once. Please check the [existing build issues](https://github.com/facebookincubator/katran/issues?q=is%3Aissue+build) first.
   - type: dropdown
     id: method

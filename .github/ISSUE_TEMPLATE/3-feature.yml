@@ -2,6 +2,10 @@ name: Feature request
 description: Suggest a change or a new feature.
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing, update your checkout to the latest upstream `main` and check whether it already supports your use case.
   - type: textarea
     id: problem
     attributes:

@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        Before filing, update your checkout to the latest upstream `main` and check whether the question still applies.
+
         [EXAMPLE.md](https://github.com/facebookincubator/katran/blob/main/EXAMPLE.md) sets up katran with the example servers, and [USAGE.md](https://github.com/facebookincubator/katran/blob/main/USAGE.md) describes the library.
   - type: textarea
     id: question
