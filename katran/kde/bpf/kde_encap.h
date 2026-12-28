@@ -45,6 +45,10 @@ struct kde_hop_jumbo_hdr {
 
 extern struct kde_tc_stats g_tc_stats[MAX_CPUS];
 
+/* Clear skb->mark after a successful KDE wrap so healthcheckers doesn't
+ * encapsulate the packet again. */
+const volatile __u8 g_clear_skb_mark = 0;
+
 __attribute__((__always_inline__)) static inline __be16 gue_sport(__u32 seed) {
   // force a port above 1024
   return bpf_htons((seed ^ (seed >> 16)) | 0x0400);
@@ -287,6 +291,10 @@ static inline int direct_encap(
   if (data + sizeof(struct ethhdr) > data_end) {
     KDE_TC_STAT_INC(encap_fail);
     return TC_ACT_SHOT;
+  }
+
+  if (g_clear_skb_mark) {
+    skb->mark = 0;
   }
 
   KDE_TC_STAT_INC(encap_ok);

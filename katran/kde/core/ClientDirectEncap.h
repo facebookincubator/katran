@@ -22,6 +22,7 @@ struct directEncapParams {
   bool natMode{false};
   std::string cgroupPath;
   bool pin{false};
+  bool clearSkbMark{false};
 };
 
 class ClientDirectEncap : public BaseDirectEncap {
@@ -65,6 +66,7 @@ class ClientDirectEncap : public BaseDirectEncap {
   GuePort encapPort_{GuePort::DEFAULT};
   bool hostMode_{false};
   bool natMode_{false};
+  bool clearSkbMark_{false};
 };
 
 } // namespace katran_tpr

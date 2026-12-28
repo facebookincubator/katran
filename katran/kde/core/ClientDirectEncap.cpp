@@ -17,7 +17,8 @@ ClientDirectEncap::ClientDirectEncap(const directEncapParams& params)
       clientZone_(params.clientZone),
       encapPort_(params.encapPort),
       hostMode_(params.hostMode),
-      natMode_(params.natMode) {
+      natMode_(params.natMode),
+      clearSkbMark_(params.clearSkbMark) {
   cgroupPath_ = params.cgroupPath;
   pin_ = params.pin;
   VLOG(1) << "kde client zone is " << clientZoneStr() << " value "
@@ -110,6 +111,7 @@ folly::Expected<folly::Unit, std::system_error> ClientDirectEncap::loadTc() {
     return folly::makeUnexpected(res.error());
   }
   tcSkel_->rodata->g_kde_client_host_mode = hostMode_;
+  tcSkel_->rodata->g_clear_skb_mark = clearSkbMark_;
   if (hostMode_) {
     // tcx links reject programs not loaded for a tcx attach type
     bpf_program__set_expected_attach_type(

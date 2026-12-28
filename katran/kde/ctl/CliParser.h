@@ -28,6 +28,7 @@ struct InstallArgs {
   bool hostMode{false};
   bool otel{false};
   bool natMode{false};
+  bool clearSkbMark{false};
   // vip mode flags
   std::optional<std::string> vipsEnabled;
   std::optional<std::string> vipsDisabled;
@@ -163,6 +164,10 @@ class CliParser {
           "--nat-mode",
           installArgs.natMode,
           "Client expected to run behind a NAT. Server echoes observed port along with direct ip, client TC will then rewrite inner sport to match it");
+      cmd->add_flag(
+          "--clear-skb-mark",
+          installArgs.clearSkbMark,
+          "Clear skb->mark on successfully encapsulated packets. Does not change the socket's SO_MARK.");
     }
   }
 

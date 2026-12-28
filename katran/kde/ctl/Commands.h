@@ -72,6 +72,7 @@ inline void runInstall(
       .natMode = installArgs.natMode,
       .cgroupPath = installArgs.cgroup,
       .pin = installArgs.pin,
+      .clearSkbMark = installArgs.clearSkbMark,
   };
   auto client = std::make_unique<katran_tpr::ClientDirectEncap>(params);
   if (auto res = client->init(); res.hasError()) {
