@@ -1079,6 +1079,15 @@ class KatranLb {
   PurgeResponse purgeVipLruForReal(const VipKey& dstVip, uint32_t realPos);
 
   /**
+   * Removes every cached flow that resolves to the given real index, for all
+   * VIPs. Used when a freed index is handed to a new real: the per-CPU LRUs and
+   * the fallback cache store only the index, so a surviving entry would follow
+   * the index to whatever real is written there next, even when that real
+   * belongs to a different VIP.
+   */
+  PurgeResponse purgeLruForRealIndex(uint32_t realPos);
+
+  /**
    * Adds source ip to be used by Katran when it encapsulates packet.
    * It replaces existing one if present for the IP of given type (v4 or v6)
    */
@@ -1523,6 +1532,9 @@ class KatranLb {
   void analyzeLruMap(int mapFd, LruStatsResponse& lruStats);
 
   PurgeResponse purgeVipLruMap(int mapFd, const flow_key& key);
+
+  PurgeResponse
+  purgeLruMapForReal(int mapFd, const flow_key* filter, uint32_t realPos);
 
   PurgeResponse
   purgeVipLruMapForReal(int mapFd, const flow_key& filter, uint32_t realPos);
